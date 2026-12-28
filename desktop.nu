@@ -23,7 +23,7 @@ def start-session [] {
     let pid = (^systemctl show -p MainPID --value niri | into int)
     let proc = (open --raw $"/proc/($pid)/status")
     print ($proc | lines | where {|line| $line =~ '^(Uid|VmRSS):' } | str join (char nl))
-    require ($proc =~ 'Uid:\s+1000\s+1000') 'session uid'
+    require ($proc =~ 'Uid:\s+1000\s+1000\s+1000\s+1000\b') 'session uid'
     print (open --raw /proc/meminfo | lines | first 3 | str join (char nl))
     print ('NiriMapped: ' + (open --raw $"/proc/($pid)/maps" | lines | parse -r ' (?P<path>/\S+\.so\S*)$' | get path | uniq | sort | str join ','))
 }

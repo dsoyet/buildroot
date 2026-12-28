@@ -14,7 +14,8 @@ fi
 br() {
     make -C "$src" O="$out" BR2_EXTERNAL="$PWD/external" "$@"
 }
-cat "$src/configs/qemu_x86_64_defconfig" external/hello.config > "$out/hello_defconfig"
+grep -Ev '^BR2_(PACKAGE_HOST_QEMU|ROOTFS_POST_IMAGE_SCRIPT)' "$src/configs/qemu_x86_64_defconfig" > "$out/hello_defconfig"
+cat external/hello.config >> "$out/hello_defconfig"
 br BR2_DEFCONFIG="$out/hello_defconfig" defconfig
 while read -r setting; do
     grep -Fx "$setting" "$out/.config"
@@ -26,3 +27,4 @@ br all
 stat -Lc '%n %s' "$out/images/bzImage" "$out/images/rootfs.ext2"
 df -B1 /storage
 du -sh "$out" dl ccache "$src"
+make -s -C "$out" show-info > "$out/images/packages.json"

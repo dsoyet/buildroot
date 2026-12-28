@@ -8,11 +8,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-editor = sys.argv[1:] == ["m3"]
+m4 = sys.argv[1:] == ["m4"]
+editor = m4 or sys.argv[1:] == ["m3"]
 desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
-out = Path("m22" if desktop else "m2" if m2 else "m1").resolve()
-images = (Path("m3").resolve() if editor else out) / "images"
+m0 = sys.argv[1:] == ["m0"]
+out = Path("output" if m0 else "m4" if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
+images = (Path("m3").resolve() if editor and not m4 else out) / "images"
 image = images / "rootfs.ext2"
 packages = json.loads((images / "packages.json").read_text())
 target = {k: v.get("version") for k, v in packages.items() if v["type"] == "target"}
@@ -26,20 +28,45 @@ if m2:
 if desktop:
     bad = re.compile(bad.pattern.replace("|wayland|", "|xdg-desktop-portal|x11rb|x11rb-protocol|"), re.I)
 errors = []
+pinned = {
+    "/usr/bin/codex-acp": "23a9f2af247fc61aa9a895d5ee91a62a35d05a883bddc2c85d1dc6b2be697087",
+    "/usr/bin/codex-resources/bwrap": "5a5104807cfbe9b509d0b9fa1c46054ff48dbed5393f30d261b34263ebf0e3fe",
+}
+if m4:
+    import tomllib
+    lock = Path("m4/acp.lock").read_bytes()
+    if hashlib.sha256(lock).hexdigest() != "997dea035caa1622fbe905434945039af640738c1216b4d6714f481fefa19061":
+        errors.append("ACP source lock mismatch")
+    acp_packages = tomllib.loads(lock.decode())["package"]
+    for executable in ("busybox", "nu", "zed", "codex-acp", "codex-resources/bwrap"):
+        stat = subprocess.check_output([out / "host/sbin/debugfs", "-R",
+                                        f"stat /usr/bin/{executable}", image], text=True)
+        if not re.search(r"Mode:\s+0755\b", stat) or not re.search(r"User:\s+0\s+Group:\s+0\b", stat):
+            errors.append(f"Unexpected executable mode or owner: {executable}")
+    target["codex-acp"] = "0.16.0"
+    target["codex-core"] = "0.137.0"
+    target["bwrap"] = "bundled with codex-acp 0.16.0"
+    bad = re.compile(bad.pattern.replace("bluez", "webrtc|libwebrtc|cpal|alsa|node(?!_runtime$)|npm|sshd|bluez"), re.I)
+
 elf = {}
 scripts = {}
 links = {}
 files = []
+sizes = {}
 units = []
 modules = set()
-nu = next((out / "build").glob("nu-min-*"))
+
 env = dict(os.environ, CARGO_HOME=str(Path("dl/br-cargo-home").resolve()),
            PATH=f"{out}/host/bin:" + os.environ["PATH"])
-tree = subprocess.check_output(
+tree = "" if m0 else subprocess.check_output(
     ["cargo", "tree", "--offline", "--locked", "--no-default-features", "--target",
      "x86_64-unknown-linux-gnu", "-e", "normal", "--prefix", "none", "--format", "{p}"],
-    cwd=nu, env=env, text=True)
+    cwd=next((out / "build").glob("nu-min-*")), env=env, text=True)
 if desktop:
+    if m4:
+        for package in acp_packages:
+            if (bad.match(package["name"]) and package["name"] not in {"rustc-hash", "rustc-demangle", "rustc_version"}) or package["name"] in {"x11-dl", "rodio", "libpulse-binding"}:
+                errors.append("ACP dependency: " + package["name"])
     tree += subprocess.check_output(
         ["cargo", "tree", "--offline", "--locked", "--no-default-features", "--target",
          "x86_64-unknown-linux-gnu", "-e", "normal", "--prefix", "none", "--format", "{p}"],
@@ -47,8 +74,9 @@ if desktop:
     target["niri"] = "26.04"
     if editor:
         target["zed"] = "1.33.0"
-        ztree = Path("m3/target.tree").read_text()
-        if hashlib.sha256(ztree.encode()).hexdigest() + "  m3/target.tree" not in (images / "build.txt").read_text():
+        zed_out = "m4" if m4 else "m3"
+        ztree = Path(zed_out, "target.tree").read_text()
+        if hashlib.sha256(ztree.encode()).hexdigest() + f"  {zed_out}/target.tree" not in (images / "build.txt").read_text():
             errors.append("Zed dependency tree mismatch")
         tree += ztree
         if not re.search(r"^gpui_linux .*\bwayland\b", ztree, re.M) or not re.search(r"^wgpu-hal .*\bvulkan\b", ztree, re.M):
@@ -57,15 +85,16 @@ if desktop:
     errors.extend(sorted(forbidden.intersection(line.split()[0] for line in tree.splitlines())))
 crates = sorted(set(line.split()[0] for line in tree.splitlines()))
 features = {}
-for pkg, keys in {"dbus": ["x11_autolaunch"], "systemd": ["glib", "xdg-autostart", "networkd", "resolve"]}.items():
-    options = next((out / "build").glob(f"{pkg}-*/buildroot-build/meson-info/intro-buildoptions.json"))
-    features[pkg] = {x["name"]: x["value"] for x in json.loads(options.read_text()) if x["name"] in keys}
-if features["dbus"]["x11_autolaunch"] != "disabled" or features["systemd"]["glib"] != "disabled":
-    errors.append("Forbidden Meson feature")
-if features["systemd"]["xdg-autostart"]:
-    errors.append("Unexpected desktop autostart")
-kernel = (out / "build/linux-6.18.7/.config").read_text()
-errors.extend(re.findall(r"^CONFIG_(?:SOUND|BT|WLAN)=[ym]", kernel, re.M))
+if not m0:
+    for pkg, keys in {"dbus": ["x11_autolaunch"], "systemd": ["glib", "xdg-autostart", "networkd", "resolve"]}.items():
+        options = next((out / "build").glob(f"{pkg}-*/buildroot-build/meson-info/intro-buildoptions.json"))
+        features[pkg] = {x["name"]: x["value"] for x in json.loads(options.read_text()) if x["name"] in keys}
+    if features["dbus"]["x11_autolaunch"] != "disabled" or features["systemd"]["glib"] != "disabled":
+        errors.append("Forbidden Meson feature")
+    if features["systemd"]["xdg-autostart"]:
+        errors.append("Unexpected desktop autostart")
+    kernel = (out / "build/linux-6.18.7/.config").read_text()
+    errors.extend(re.findall(r"^CONFIG_(?:SOUND|BT|WLAN)=[ym]", kernel, re.M))
 if m2:
     errors.extend(re.findall(r"^CONFIG_DRM_(?:QXL|BOCHS)=[ym]", kernel, re.M))
     if not {"CONFIG_DRM_VIRTIO_GPU=y", "CONFIG_DRM_VIRTIO_GPU_KMS=y"} <= set(kernel.splitlines()):
@@ -81,12 +110,13 @@ if m2:
     deps = json.loads((info / "intro-dependencies.json").read_text())
     features["mesa-deps"] = sorted({d["name"] for d in deps})
     errors.extend(d for d in features["mesa-deps"] if bad.match(d))
-elif re.search(r"^CONFIG_DRM=[ym]", kernel, re.M):
+elif not m0 and re.search(r"^CONFIG_DRM=[ym]", kernel, re.M):
     errors.append("Unexpected DRM")
 if "host-qemu" in packages:
     errors.append("Unexpected host QEMU build")
 for name in target:
-    if bad.match(name):
+    # Internal cross compiler supplies target runtime libraries on M0.
+    if bad.match(name) and not (m0 and name == "gcc-final"):
         errors.append(name)
 for name in crates:
     if bad.match(name) and name not in {"rustc-hash", "rustc-demangle"}:
@@ -117,8 +147,20 @@ with tempfile.TemporaryDirectory(dir=out) as d:
         if not path.is_file():
             continue
         data = path.read_bytes()
+        if m4:
+            sizes[name] = len(data)
+        if m4:
+            if name in pinned:
+                if hashlib.sha256(data).hexdigest() != pinned[name]:
+                    errors.append(f"Unrecognized binary {name}")
+                if re.search(rb"/(?:x11rb|x11-dl|xcb|gtk|glib|alsa|cpal|webrtc)-[0-9]|lib(?:X11|xcb|glib-2|asound|pulse)\.so", data):
+                    errors.append(f"Forbidden dependency marker in {name}")
+            if (name.startswith("/home/desktop/") or path.name in {"auth.json", ".gitconfig", ".git-credentials", "id_rsa", "id_ed25519"}
+                    or re.search(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32}", data)
+                    or re.search(rb"(?:gh[pousr]_[A-Za-z0-9]{36}|sk-proj-[\w-]{60,})", data)):
+                errors.append(f"Possible user data in {name}")
         if editor and name == "/usr/bin/zed":
-            if hashlib.sha256(data).hexdigest() + "  m3/zed.bin" not in (images / "build.txt").read_text():
+            if hashlib.sha256(data).hexdigest() + f"  {zed_out}/zed.bin" not in (images / "build.txt").read_text():
                 errors.append("Zed binary mismatch")
             for lib in set(re.findall(rb"lib[A-Za-z0-9_+-]+\.so", data)):
                 if bad.match(lib.decode()):
@@ -137,6 +179,29 @@ with tempfile.TemporaryDirectory(dir=out) as d:
                          interpreter=interp, runpath=fields("RUNPATH") + fields("RPATH"))
         for lib in re.findall(rb"(?<![\w-])lib[\w+.-]+\.so(?:\.[0-9]+)*\x00", data):
             modules.add(lib[:-1].decode())
+
+    # rdump can lose mode bits and xattrs. Inspect the on-disk inodes directly.
+    regular = sorted(name for name in files if name not in links and (root / name[1:]).is_file())
+    stats = subprocess.run([out / "host/sbin/debugfs", "-f", "-", image],
+                           input="".join(f'stat "{name}"\n' for name in regular),
+                           text=True, capture_output=True, check=True)
+    records = stats.stdout.split("debugfs: stat ")[1:]
+    if len(records) != len(regular):
+        raise SystemExit(f"Incomplete inode audit: {stats.stderr[:300]} {stats.stdout[:120]}")
+    privileged = {}
+    for name, record in zip(regular, records):
+        mode = int(re.search(r"Mode:\s+([0-7]+)", record)[1], 8)
+        uid, gid = map(int, re.search(r"User:\s+(\d+)\s+Group:\s+(\d+)", record).groups())
+        if mode & 0o6000 or "security.capability" in record:
+            privileged[name] = [oct(mode), uid, gid]
+            if (name != "/usr/libexec/dbus-daemon-launch-helper" or mode != 0o4750
+                    or uid or not re.search(fr"^dbus:[^:]*:{gid}:", (root / "etc/group").read_text(), re.M)
+                    or "security.capability" in record):
+                errors.append(f"Unexpected privilege: {name}")
+        if name.endswith("/busybox") and (mode != 0o755 or uid or gid):
+            errors.append(f"Unsafe BusyBox: {name}")
+    if not {"/bin/busybox", "/usr/bin/busybox"}.intersection(regular):
+        errors.append("Missing BusyBox")
 
 def resolve(name):
     for _ in range(32):
@@ -203,17 +268,36 @@ if desktop:
     features["loader"] = dict(re.findall(r"BUILD_WSI_(WAYLAND|XLIB|XCB)_SUPPORT:BOOL=(ON|OFF)", cache))
     if features["loader"] != {"WAYLAND": "ON", "XLIB": "OFF", "XCB": "OFF"}:
         errors.append("Unexpected WSI backends")
+if m4:
+    for name in [*pinned, "/usr/bin/git", "/usr/bin/ssh", "/usr/bin/curl", "/etc/ssl/certs/ca-certificates.crt"]:
+        if name not in files:
+            errors.append(f"Missing {name}")
 if editor and "/usr/bin/zed" not in elf:
     errors.append("Missing Zed executable")
-if "/usr/bin/nu" not in elf or "/usr/bin/hello" not in elf:
+if (not m0 and "/usr/bin/nu" not in elf) or "/usr/bin/hello" not in elf:
     errors.append("Missing target executables")
 if m2:
     errors.extend(f for f in files if Path(f).name in {"kmscube", "vulkaninfo", "draw", "window", "texturator", "wayland-scanner"})
-report = dict(sha256=hashlib.file_digest(image.open("rb"), "sha256").hexdigest(),
+report = dict(privileged=privileged, audited_files=len(regular), sha256=hashlib.file_digest(image.open("rb"), "sha256").hexdigest(),
               kernel_sha256=hashlib.file_digest((images / "bzImage").open("rb"), "sha256").hexdigest(),
               rust_dependencies=tree.splitlines(),
               target=target, features=features, crates=crates, files=sorted(files), links=links, elf=elf,
               module_candidates=sorted(modules), scripts=scripts, enabled=units, errors=errors)
+if m4:
+    owners = {}
+    for row in (out / "build/packages-file-list.txt").read_text().splitlines():
+        pkg, path = row.split(",", 1)
+        owners[path.removeprefix(".")] = pkg
+    owners.update({"/usr/bin/zed": "zed", "/usr/bin/codex-acp": "codex-acp",
+                   "/usr/bin/codex-resources/bwrap": "bwrap",
+                   "/etc/ssl/certs/ca-certificates.crt": "ca-certificates"})
+    totals = {}
+    for name, size in sizes.items():
+        owner = owners.get(name, "other")
+        totals[owner] = totals.get(owner, 0) + size
+    report["regular_file_bytes_by_package"] = totals
+    report["acp_source_lock"] = acp_packages
+    report["pinned_binaries"] = pinned
 (images / "audit.json").write_text(json.dumps(report, indent=2, sort_keys=True))
 print(target, len(elf), "ELF files,", len(crates), "Rust packages", errors)
 if errors:

@@ -45,4 +45,8 @@ require ((open --raw /proc/net/route) =~ 'eth0\s+00000000\s+0202000A') 'IPv4 def
 ^resolvectl query -4 example.com
 require ($env.LAST_EXIT_CODE == 0) 'DNS network'
 print (open --raw /proc/meminfo | lines | first 3 | str join (char nl))
+for shell in [/bin/sh /bin/ash] {
+    let identity = (^systemd-run --quiet --pipe --wait --uid=nobody $shell -c 'test "$(hello)" = "Hello, Buildroot!" && exec /usr/bin/nu -n -c "open --raw /proc/self/status"' | complete)
+    require ($identity.exit_code == 0 and $identity.stdout =~ 'Uid:\s+65534\s+65534\s+65534\s+65534\b') $shell
+}
 print 'M1-PASS'

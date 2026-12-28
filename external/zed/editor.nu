@@ -35,7 +35,7 @@ for phase in [EDIT READ] {
     require $ready 'focused Zed document in Niri'
     require (($logs =~ 'Selected GPU .*Virtio-GPU Venus .*Vulkan') and ($logs | str contains 'Rendered first frame')) 'Venus presentation'
     let proc = (open --raw $"/proc/($pid)/status")
-    require ($proc =~ 'Uid:\s+1000\s+1000') 'Zed uid'
+    require ($proc =~ 'Uid:\s+1000\s+1000\s+1000\s+1000\b') 'Zed uid'
     print ($proc | lines | where {|line| $line =~ '^(Uid|VmRSS):' } | str join (char nl))
     let maps = (open --raw $"/proc/($pid)/maps" | lines | parse -r ' (?P<path>/\S+\.so\S*)$' | get path | uniq | sort | str join ',')
     print ('ZedMapped: ' + $maps)
