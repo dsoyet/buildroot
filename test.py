@@ -12,10 +12,14 @@ from pathlib import Path
 if sys.platform != "win32":
     sys.exit("Run this test on Windows with WHPX.")
 images = Path(__file__).resolve().parent
-desktop = sys.argv[1:] == ["m22"]
+editor = sys.argv[1:] == ["m3"]
+desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
 m1 = sys.argv[1:] != ["m0"]
 qemu = str(images.parent / "winq/bin/bin/qemu-system-x86_64.exe") if m2 else None
+if editor:
+    qemu = str(images.parent / "m23/winq/bin/bin/qemu-system-x86_64.exe")
+    os.environ["M22_NATIVE_WSI"] = "1"
 if not qemu:
     prefix = subprocess.check_output(
         ["pwsh", "-NoProfile", "-Command", "scoop prefix qemu"], text=True
@@ -46,6 +50,8 @@ if m1:
         script += b"\n" + (images / ("desktop.nu" if desktop else "gpu.nu")).read_bytes()
         if desktop and os.environ.get("M22_NATIVE_WSI") == "1":
             script = script.replace(b" '-E' 'MESA_VK_WSI_DEBUG=sw'", b"")
+        if editor:
+            script = script.replace(b"^systemctl stop niri", (images / "editor.nu").read_bytes() + b"\n^systemctl stop niri")
     drive = tempfile.NamedTemporaryFile(dir=images, delete=False)
     with drive:
         drive.write(script + b" " * (-len(script) % 512))
@@ -54,6 +60,9 @@ if m1:
 
 if m2:
     port, result = gpu.configure(cmd, images, desktop)
+    if editor:
+        cmd[cmd.index("1024M")] = "4096M"
+        result["editor"] = True
     if desktop:
         result["animated_probe"] = b"PROBE_ANIMATE=1" in script
         result["wsi"] = "default" if os.environ.get("M22_NATIVE_WSI") == "1" else "wl_shm"
@@ -62,7 +71,7 @@ if m2:
 with (images / "boot.log").open("wb") as log, subprocess.Popen(
     cmd, cwd=images, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
 ) as vm:
-    timer = threading.Timer(180, vm.kill)
+    timer = threading.Timer(360 if editor else 180, vm.kill)
     timer.start()
 
     def expect(marker):
@@ -80,7 +89,8 @@ with (images / "boot.log").open("wb") as log, subprocess.Popen(
                     if "virglrenderer" in s or "failed to initialize venus renderer" in s]
                 (images / "gpu.json").write_text(json.dumps(result, indent=2))
                 raise RuntimeError("Host Venus renderer initialization failed. See gpu.json and boot.log")
-            if m1 and b"Error: nu::" in data[-600:] and data.endswith(b"\n") and b"\n" in data.split(b"Error: nu::")[-1].rstrip():
+            if m1 and (data.endswith(b"\x1b]133;D;1\x1b\\") or
+                       (b"Error: nu::" in data[-600:] and data.endswith(b"\n") and b"\n" in data.split(b"Error: nu::")[-1].rstrip())):
                 raise RuntimeError("Nushell check failed, see boot.log")
             if data.endswith(b"\x1b[6n"):
                 vm.stdin.write(b"\x1b[1;1R")
@@ -129,7 +139,7 @@ if m1:
     boot = (images / "boot.log").read_text(encoding="utf-8", errors="replace")
     mapped = re.search(r"^Mapped: (.+)$", boot, re.M).group(1).split(",")
     if desktop:
-        for libs in re.findall(r"^NiriMapped: (.+)$", boot, re.M):
+        for libs in re.findall(r"^(?:Niri|Zed)Mapped: (.+)$", boot, re.M):
             mapped.extend(libs.split(","))
     unknown = set(mapped) - audit["elf"].keys()
     if unknown:
@@ -139,7 +149,7 @@ if m1:
         return int(re.search(label + r":\s+(\d+)", build).group(1))
     used = (stat("Block count") - stat("Free blocks")) * stat("Block size")
     summary = [build, f"Ext2 allocated bytes including metadata: {used}",
-               f"Windows QEMU WHPX, 1 vCPU, {1024 if m2 else 256} MiB, snapshot. Post-login /proc/meminfo:",
+               f"Windows QEMU WHPX, 1 vCPU, {4096 if editor else 1024 if m2 else 256} MiB, snapshot. Post-login /proc/meminfo:",
                *re.findall(r"^Mem(?:Total|Free|Available):.*", boot, re.M),
                "Running services after login:",
                *re.findall(r"^\S+\.service +loaded active running.*", boot, re.M),
@@ -154,6 +164,11 @@ if m1:
                "See boot.log, packages.json and audit.json. Mapped libraries checked for PID 1, Nu and five services.",
                "Unexercised optional dynamic loading paths are not verified at runtime.",
                *[s for s in boot.splitlines() if "warning:" in s or "Failed to" in s]]
+    if editor:
+        summary += ["Zed Wayland project, keyboard, clipboard, save and reopen passed.",
+                    "AI, telemetry, automatic updates and extension installation disabled by default.",
+                    "No user bus or portal installed for Zed. Online services not tested.",
+                    *re.findall(r"^.*(?:Selected GPU | ERROR | WARN |hang detected:|ms + - /storage/).*", boot, re.M)]
     if desktop:
         summary += ["M2.2 Wayland acceptance " + json.dumps(result["checks"]),
                     "Vulkan WSI transport " + result["wsi"],
@@ -163,7 +178,10 @@ if m1:
                     "Niri 26.04, no default features. Text overlays and Xwayland satellite startup removed.",
                     "Service niri.service uses desktop UID 1000, tty1, PAM user-light, libseat logind.",
                     "Test-only clients draw and window reside on read-only tools.ext2.",
-                    "Niri session memory (KiB)", *re.findall(r"^VmRSS:.*", boot, re.M)]
+                    "Niri session memory (KiB)", *re.findall(r"^VmRSS:.*", boot.split("Zed PID ")[0], re.M)]
+        if editor:
+            summary += ["Zed memory after first frame (KiB)",
+                        *re.findall(r"^VmRSS:.*", boot.split("Zed PID ", 1)[1], re.M)]
     elif m2:
         summary += ["M2.1 GPU acceptance: " + json.dumps(result["checks"]),
                     "Acceptance disk only: kmscube, vulkaninfo, draw",

@@ -85,6 +85,23 @@ def verify(vm, expect, images, port, result):
                 capture_window(vm.pid, path, live=True)
                 triangle(path)
             press(*keys)
+        if result.get("editor"):
+            for phase, actions in [
+                ("EDIT", ["ctrl-a", "z", "e", "d", "ctrl-a", "ctrl-c", "right", "ctrl-v", "ctrl-s"]),
+                ("READ", ["ctrl-home", "x", "ctrl-s"]),
+            ]:
+                expect(f"{phase}-READY\r\n".encode())
+                if phase == "EDIT":
+                    # Confirm the newly created, empty test project in Zed's trust dialog.
+                    press("ret")
+                    time.sleep(2)
+                capture_window(vm.pid, images / f"{phase}.ppm", live=True)
+                for keys in actions:
+                    press(*keys.split("-"))
+                    time.sleep(0.35)
+                expect(f"{phase}-SAVED\r\n".encode())
+                press("meta_l", "q")
+            expect(b"ZED-PASS\r\n")
         expect(b"DESKTOP-END\r\n")
 
     boot = (images / "boot.log").read_text(errors="replace")

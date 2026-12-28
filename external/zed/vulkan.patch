@@ -1,0 +1,96 @@
+--- a/src/vulkan/instance.rs
++++ b/src/vulkan/instance.rs
+@@ -328,10 +328,6 @@
+             // unix, but has neither X11 nor Wayland.
+             not(target_env = "ohos")
+         )) {
+-            // VK_KHR_xlib_surface
+-            extensions.push(khr::xlib_surface::NAME);
+-            // VK_KHR_xcb_surface
+-            extensions.push(khr::xcb_surface::NAME);
+             // VK_KHR_wayland_surface
+             extensions.push(khr::wayland_surface::NAME);
+         }
+@@ -495,67 +491,6 @@
+         })
+     }
+ 
+-    fn create_surface_from_xlib(
+-        &self,
+-        dpy: *mut vk::Display,
+-        window: vk::Window,
+-    ) -> Result<super::Surface, crate::InstanceError> {
+-        if !self.shared.extensions.contains(&khr::xlib_surface::NAME) {
+-            return Err(crate::InstanceError::new(String::from(
+-                "Vulkan driver does not support VK_KHR_xlib_surface",
+-            )));
+-        }
+-
+-        let surface = {
+-            let xlib_loader =
+-                khr::xlib_surface::Instance::new(&self.shared.entry, &self.shared.raw);
+-            let info = vk::XlibSurfaceCreateInfoKHR::default()
+-                .flags(vk::XlibSurfaceCreateFlagsKHR::empty())
+-                .window(window)
+-                .dpy(dpy);
+-
+-            unsafe { xlib_loader.create_xlib_surface(&info, None) }
+-        }
+-        .map_err(|err| {
+-            crate::InstanceError::with_source(
+-                String::from("XlibSurface::create_xlib_surface() failed"),
+-                err,
+-            )
+-        })?;
+-
+-        Ok(self.create_surface_from_vk_surface_khr(surface, None))
+-    }
+-
+-    fn create_surface_from_xcb(
+-        &self,
+-        connection: *mut vk::xcb_connection_t,
+-        window: vk::xcb_window_t,
+-    ) -> Result<super::Surface, crate::InstanceError> {
+-        if !self.shared.extensions.contains(&khr::xcb_surface::NAME) {
+-            return Err(crate::InstanceError::new(String::from(
+-                "Vulkan driver does not support VK_KHR_xcb_surface",
+-            )));
+-        }
+-
+-        let surface = {
+-            let xcb_loader = khr::xcb_surface::Instance::new(&self.shared.entry, &self.shared.raw);
+-            let info = vk::XcbSurfaceCreateInfoKHR::default()
+-                .flags(vk::XcbSurfaceCreateFlagsKHR::empty())
+-                .window(window)
+-                .connection(connection);
+-
+-            unsafe { xcb_loader.create_xcb_surface(&info, None) }
+-        }
+-        .map_err(|err| {
+-            crate::InstanceError::with_source(
+-                String::from("XcbSurface::create_xcb_surface() failed"),
+-                err,
+-            )
+-        })?;
+-
+-        Ok(self.create_surface_from_vk_surface_khr(surface, None))
+-    }
+-
+     fn create_surface_from_wayland(
+         &self,
+         display: *mut vk::wl_display,
+@@ -1163,14 +1098,6 @@
+             (Rwh::Wayland(handle), Rdh::Wayland(display)) => {
+                 self.create_surface_from_wayland(display.display.as_ptr(), handle.surface.as_ptr())
+             }
+-            (Rwh::Xlib(handle), Rdh::Xlib(display)) => {
+-                let display = display.display.expect("Display pointer is not set.");
+-                self.create_surface_from_xlib(display.as_ptr(), handle.window)
+-            }
+-            (Rwh::Xcb(handle), Rdh::Xcb(display)) => {
+-                let connection = display.connection.expect("Pointer to X-Server is not set.");
+-                self.create_surface_from_xcb(connection.as_ptr(), handle.window.get())
+-            }
+             #[cfg(drm)]
+             (Rwh::Drm(handle), Rdh::Drm(display)) => {
+                 self.create_surface_from_drm_plane(display.fd, handle.plane)

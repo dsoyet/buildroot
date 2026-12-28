@@ -1,0 +1,22 @@
+--- a/crates/gpui_linux/Cargo.toml
++++ b/crates/gpui_linux/Cargo.toml
+@@ -59,7 +59,7 @@
+ futures.workspace = true
+ gpui.workspace = true
+ gpui_util.workspace = true
+-gpui_wgpu = { workspace = true, optional = true, features = ["font-kit"] }
++gpui_wgpu = { workspace = true, optional = true }
+ http_client.workspace = true
+ libc.workspace = true
+ log.workspace = true
+--- a/crates/gpui_wgpu/Cargo.toml
++++ b/crates/gpui_wgpu/Cargo.toml
+@@ -42,7 +42,7 @@
+ font-kit = { workspace = true, optional = true }
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+-wgpu = { workspace = true, features = ["std", "metal", "gles", "vulkan", "wgsl", "webgpu"] }
++wgpu = { workspace = true, features = ["std", "vulkan", "wgsl"] }
+ 
+ [target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+ wgpu = { workspace = true, default-features = true }

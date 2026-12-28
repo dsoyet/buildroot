@@ -3,7 +3,7 @@ version: '3'
 vars:
   STAGE: m1
   OUT: '{{if eq .STAGE "m0"}}output{{else}}{{.STAGE}}{{end}}'
-  DEST: '{{if hasPrefix "m2" .STAGE}}dist/{{.STAGE}}{{else}}dist{{end}}'
+  DEST: '{{if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3")}}dist/{{.STAGE}}{{else}}dist{{end}}'
   VM: smolvm machine exec --name buildroot
   HOME_DIR: /storage/brhello
   USER_EXEC: '{{.VM}} -u brhello -e HOME={{.HOME_DIR}} -w {{.HOME_DIR}} --timeout 12h --'
@@ -24,7 +24,7 @@ tasks:
   build:
     deps: [sync]
     cmds:
-      - '{{.USER_EXEC}} bash run.sh {{.STAGE}}'
+      - if [ "{{.STAGE}}" = m3 ]; then {{.USER_EXEC}} bash external/zed/build.sh; else {{.USER_EXEC}} bash run.sh {{.STAGE}}; fi
   audit:
     cmds:
       - smolvm machine cp --uid 1000 --gid 1000 audit.py buildroot:{{.HOME_DIR}}/audit.py
@@ -40,7 +40,8 @@ tasks:
       - for: [packages.json, build.txt, audit.json]
         cmd: if [ "{{.STAGE}}" != m0 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}; fi
       - if [ "{{.DEST}}" != dist ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/tools.ext2 {{.DEST}}/tools.ext2 && cp gpu.py gpu.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m22 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m22 ] || [ "{{.STAGE}}" = m3 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m3 ]; then cp external/zed/editor.nu {{.DEST}}/; fi
   test:
     deps: [export]
     cmds:

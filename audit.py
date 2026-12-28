@@ -8,10 +8,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-desktop = sys.argv[1:] == ["m22"]
+editor = sys.argv[1:] == ["m3"]
+desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
 out = Path("m22" if desktop else "m2" if m2 else "m1").resolve()
-images = out / "images"
+images = (Path("m3").resolve() if editor else out) / "images"
 image = images / "rootfs.ext2"
 packages = json.loads((images / "packages.json").read_text())
 target = {k: v.get("version") for k, v in packages.items() if v["type"] == "target"}
@@ -44,6 +45,14 @@ if desktop:
          "x86_64-unknown-linux-gnu", "-e", "normal", "--prefix", "none", "--format", "{p}"],
         cwd="niri-src", env=env, text=True)
     target["niri"] = "26.04"
+    if editor:
+        target["zed"] = "1.33.0"
+        ztree = Path("m3/target.tree").read_text()
+        if hashlib.sha256(ztree.encode()).hexdigest() + "  m3/target.tree" not in (images / "build.txt").read_text():
+            errors.append("Zed dependency tree mismatch")
+        tree += ztree
+        if not re.search(r"^gpui_linux .*\bwayland\b", ztree, re.M) or not re.search(r"^wgpu-hal .*\bvulkan\b", ztree, re.M):
+            errors.append("Missing Wayland or Vulkan backend")
     forbidden = {"x11", "x11-dl", "x11rb", "xwayland", "pipewire", "glib", "pango", "cairo-rs"}
     errors.extend(sorted(forbidden.intersection(line.split()[0] for line in tree.splitlines())))
 crates = sorted(set(line.split()[0] for line in tree.splitlines()))
@@ -108,6 +117,12 @@ with tempfile.TemporaryDirectory(dir=out) as d:
         if not path.is_file():
             continue
         data = path.read_bytes()
+        if editor and name == "/usr/bin/zed":
+            if hashlib.sha256(data).hexdigest() + "  m3/zed.bin" not in (images / "build.txt").read_text():
+                errors.append("Zed binary mismatch")
+            for lib in set(re.findall(rb"lib[A-Za-z0-9_+-]+\.so", data)):
+                if bad.match(lib.decode()):
+                    errors.append(lib.decode())
         if path.suffix == ".service" and b"/bin/sh" in data:
             scripts[name] = "systemd shell command"
         if data.startswith(b"#!"):
@@ -188,6 +203,8 @@ if desktop:
     features["loader"] = dict(re.findall(r"BUILD_WSI_(WAYLAND|XLIB|XCB)_SUPPORT:BOOL=(ON|OFF)", cache))
     if features["loader"] != {"WAYLAND": "ON", "XLIB": "OFF", "XCB": "OFF"}:
         errors.append("Unexpected WSI backends")
+if editor and "/usr/bin/zed" not in elf:
+    errors.append("Missing Zed executable")
 if "/usr/bin/nu" not in elf or "/usr/bin/hello" not in elf:
     errors.append("Missing target executables")
 if m2:
