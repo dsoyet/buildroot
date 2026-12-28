@@ -1,0 +1,17 @@
+[Unit]
+Description=Niri Wayland session
+After=systemd-logind.service systemd-user-sessions.service
+Requires=systemd-logind.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=desktop
+PAMName=niri
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+Environment=XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=logind XKB_CONFIG_ROOT=/usr/share/xkb
+ExecStart=/usr/bin/niri --config /etc/niri.kdl

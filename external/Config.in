@@ -1,0 +1,6 @@
+source "$BR2_EXTERNAL_BRHELLO_PATH/package/hello/Config.in"
+
+config BR2_PACKAGE_NU_MIN
+	bool "minimal Nushell"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC

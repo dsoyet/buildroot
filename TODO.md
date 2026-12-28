@@ -1,0 +1,4 @@
+- [ ] 在 Windows Server 2025 跟踪 DWM 提交、Venera 共享资源及 Win32 PBO 的同一帧，定位扫描输出全黑并验证桌面及 Vulkan 窗口实际呈现。
+- [ ] 捕获 WHPX 重启失败时的 MMIO 地址、完整指令和寄存器，修复 0F 11 解码失败并验证连续重启。
+- [ ] 追踪 Venera 多设备场景的 Vulkan 分配类型、预算和资源释放，定位间歇性 VK_ERROR_OUT_OF_DEVICE_MEMORY。
+- [ ] 定位 WHPX 下 M0、M1 偶发启动停滞，区分内核调度、虚拟中断与串口等待。

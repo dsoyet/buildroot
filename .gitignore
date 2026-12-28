@@ -1,0 +1,16 @@
+/dist/
+/dl/
+/output/
+/m1/
+/m0-sdk/
+*.tar.gz
+*.log
+.env*
+*.key
+/ccache/
+/buildroot-2026.11*/
+*.tar.xz
+/m2*/
+__pycache__/
+*.dmp
+*.qcow2

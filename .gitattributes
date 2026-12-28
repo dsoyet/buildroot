@@ -1,0 +1,4 @@
+*.sh text eol=lf
+external/** text eol=lf
+*.patch text eol=lf
+*.nu text eol=lf

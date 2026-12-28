@@ -1,0 +1,90 @@
+version: '3'
+
+vars:
+  STAGE: m1
+  OUT: '{{if eq .STAGE "m0"}}output{{else}}{{.STAGE}}{{end}}'
+  DEST: '{{if hasPrefix "m2" .STAGE}}dist/{{.STAGE}}{{else}}dist{{end}}'
+  VM: smolvm machine exec --name buildroot
+  HOME_DIR: /storage/brhello
+  USER_EXEC: '{{.VM}} -u brhello -e HOME={{.HOME_DIR}} -w {{.HOME_DIR}} --timeout 12h --'
+
+tasks:
+  setup:
+    cmds:
+      - smolvm machine ls
+      - '{{.VM}} -- df -hT /storage'
+      - '{{.VM}} -- sh -ec ''id brhello || useradd -m -d {{.HOME_DIR}} -s /bin/bash brhello'''
+      - '{{.VM}} -- apt-get update'
+      - '{{.VM}} -e DEBIAN_FRONTEND=noninteractive -- apt-get install -y --no-install-recommends build-essential file rsync bc wget curl ca-certificates cpio unzip python3 perl bzip2 xz-utils patch git gawk flex bison libssl-dev'
+  sync:
+    cmds:
+      - smolvm machine cp --uid 1000 --gid 1000 external buildroot:{{.HOME_DIR}}/
+      - for: [build.sh, run.sh, m1.sh, sdk.sh]
+        cmd: smolvm machine cp --uid 1000 --gid 1000 {{.ITEM}} buildroot:{{.HOME_DIR}}/{{.ITEM}}
+  build:
+    deps: [sync]
+    cmds:
+      - '{{.USER_EXEC}} bash run.sh {{.STAGE}}'
+  audit:
+    cmds:
+      - smolvm machine cp --uid 1000 --gid 1000 audit.py buildroot:{{.HOME_DIR}}/audit.py
+      - '{{.USER_EXEC}} python3 audit.py {{.STAGE}}'
+  export:
+    cmds:
+      - if [ "{{.STAGE}}" != m0 ]; then task audit STAGE={{.STAGE}}; fi
+      - mkdir -p {{.DEST}}
+      - for: [bzImage, rootfs.ext2]
+        cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}
+      - cp test.py {{.DEST}}/
+      - if [ "{{.STAGE}}" != m0 ]; then cp check.nu {{.DEST}}/; fi
+      - for: [packages.json, build.txt, audit.json]
+        cmd: if [ "{{.STAGE}}" != m0 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}; fi
+      - if [ "{{.DEST}}" != dist ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/tools.ext2 {{.DEST}}/tools.ext2 && cp gpu.py gpu.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m22 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
+  test:
+    deps: [export]
+    cmds:
+      - uv run --no-project python {{.DEST}}/test.py {{.STAGE}}
+  m23:windows:
+    vars:
+      EMU: '{{default "winq" .EMU}}'
+      GPU: '{{default "vga" .GPU}}'
+    cmds:
+      - uv run --no-project python m23.py {{.GPU}}
+      - cd .. && buildroot/dist/{{.EMU}}/bin/bin/qemu-system-x86_64.exe -readconfig buildroot/dist/m23/windows.cfg -nodefaults -display sdl,gl=on -cpu host -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2200-:22,hostfwd=tcp:127.0.0.1:13389-:3389 -qmp tcp:127.0.0.1:44423,server=on,wait=off {{.CLI_ARGS}}
+  m23:probe:
+    cmds:
+      - mkdir -p dist/m23
+      - '{{.USER_EXEC}} mkdir -p m23/tools'
+      - for: [draw.c, window.h]
+        cmd: smolvm machine cp --uid 1000 --gid 1000 external/probe/{{.ITEM}} buildroot:{{.HOME_DIR}}/m23/{{.ITEM}}
+      - '{{.USER_EXEC}} cp m22/images/tools/draw m23/tools/'
+      - '{{.USER_EXEC}} m22/host/bin/x86_64-linux-gcc -Os -s -Im22/probe -DWSI m23/draw.c m22/probe/xdg-shell.c m22/probe/presentation-time.c -lvulkan -lwayland-client -lwayland-egl -lEGL -lGLESv2 -o m23/tools/window'
+      - '{{.USER_EXEC}} m22/host/sbin/mke2fs -q -F -t ext2 -d m23/tools m23/tools.ext2 8M'
+      - smolvm machine cp buildroot:{{.HOME_DIR}}/m23/tools.ext2 dist/m23/tools.ext2
+  m23:linux:
+    cmds:
+      - uv run --no-project python m23.py native
+  m23:m0-export:
+    cmds:
+      - mkdir -p dist/m23/m0
+      - for: [bzImage, rootfs.ext2]
+        cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/output/images/{{.ITEM}} dist/m23/m0/{{.ITEM}}
+  m23:regress:
+    cmds:
+      - for: [m0, m1, m2, shm]
+        cmd: uv run --no-project python m23.py {{.ITEM}}
+  m23:build:
+    cmds:
+      - uv run --no-project --python 3.15 --with meson==1.13.1 --with pyyaml==6.0.5 python m23-build.py
+  m23:winprobe:
+    cmds:
+      - uv run --no-project --python 3.15 python m23-build.py probe
+  m23:host:
+    deps: [m23:build]
+    cmds:
+      - uv run --no-project --python 3.15 python m23-build.py host
+  m23:access:
+    cmds:
+      - ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2200 Administrator@127.0.0.1 hostname
+      - uv run --no-project python m23.py rdp

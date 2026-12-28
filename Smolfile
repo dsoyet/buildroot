@@ -1,0 +1,9 @@
+image = "public.ecr.aws/docker/library/debian:stable-slim"
+
+cpus = 16
+memory = 49152
+storage = 200
+overlay = 16
+
+net = true
+workdir = "/host"
