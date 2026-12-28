@@ -58,6 +58,8 @@ exit
             editor_script = (images / "editor.nu").read_text()
             if m4:
                 import bridge
+                # Only the first snapshot needs an empty layout and explicit editor processes.
+                script = script.replace(b"^systemctl start niri", b"^sed -i '/^spawn-at-startup /d' /etc/niri.kdl\n    ^systemctl start niri")
                 server = bridge.start()
                 setup = (images / "setup.nu").read_text()
                 for file in ("project.nu", "term.nu", "remote.nu"):

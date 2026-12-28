@@ -83,7 +83,8 @@ M4 使用 Zed 1.33.0，在 [Zed 9c3882a2](https://github.com/dsoyet/zed/commit/9
 
 在仓库根目录执行 `task m4:run`。交互启动使用 WHPX、WINQ-EMU 11.2.0、只写快照的系统盘及独立的 `dist/m4/home.ext4`。首次启动从 `empty-home.ext4` 创建用户盘。**清理 dist 前备份 home.ext4**。自动验收只重建 `test-home.ext4`。用户盘标签为 `M4HOME`，挂载到 `/home/desktop`，UID/GID 为 1000。初始容量 128 MiB，适用于小型项目。串口 root 仅用于本地 VM，关机可执行 `systemctl poweroff`。
 
-- Niri 中按 Super+Z 启动 Zed。Ctrl 加反引号打开 Nushell 终端，Ctrl+Shift+G 查看 Git，编辑区按 Ctrl+Alt+C 启动 Codex ACP。首次会话创建缺失的 Zed 设置和快捷键文件，保留已有文件。
+- Niri 会话启动时通过 `spawn-at-startup` 以 `desktop` 用户打开一次 Zed，项目恢复沿用 Zed 的设置。关闭后不会自动重启。可按 Alt+F2 或 Super+Z 再次打开，Windows 宿主机拦截 Super+Z 时请用 Alt+F2。
+- Ctrl 加反引号打开 Nushell 终端，Ctrl+Shift+G 查看 Git，编辑区按 Ctrl+Alt+C 启动 Codex ACP。首次会话创建缺失的 Zed 设置和快捷键文件，保留已有文件。
 - Zed 配置和数据分别存放于 `~/.config/zed`、`~/.local/share/zed`，Git 使用 `~/.config/git/config` 或 `~/.gitconfig`，SSH 使用 `~/.ssh`，Codex 默认使用 `~/.codex`。用户盘含敏感数据时须单独保护，不要分发或提交。
 - [codex-acp 0.16.0](https://github.com/zed-industries/codex-acp/releases/tag/v0.16.0) 内嵌 Codex 0.137.0（`f221438b691b8f749d98f22077c93ebe01923fbe`），通过标准输入输出使用 ACP v1。GNU/Linux 归档和源依赖锁文件由 `external/m4/install.sh` 固定校验。随包的 bubblewrap 用于 Linux 沙箱。无需独立 Codex CLI、Node.js 或 npm。
 - 使用 systemd-networkd、resolved 与虚拟 RTC。系统 CA、OpenSSL 和 libcurl 支持 Git HTTPS、证书验证和网络诊断。OpenSSH 仅保留 SSH 客户端。沿用 BusyBox ash 兼容 Git 脚本和命令管道，按 `external/m4/tools.seed` 启用文件、文本、进程工具。
