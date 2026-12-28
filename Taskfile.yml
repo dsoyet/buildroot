@@ -3,12 +3,17 @@ version: '3'
 vars:
   STAGE: m1
   OUT: '{{if eq .STAGE "m0"}}output{{else}}{{.STAGE}}{{end}}'
-  DEST: '{{if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3")}}dist/{{.STAGE}}{{else}}dist{{end}}'
+  DEST: '{{if eq .STAGE "m0"}}dist/m23/m0{{else if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3") (eq .STAGE "m4")}}dist/{{.STAGE}}{{else}}dist{{end}}'
   VM: smolvm machine exec --name buildroot
   HOME_DIR: /storage/brhello
   USER_EXEC: '{{.VM}} -u brhello -e HOME={{.HOME_DIR}} -w {{.HOME_DIR}} --timeout 12h --'
 
 tasks:
+  winq:
+    vars:
+      ZIP: '{{default "../core/dist/m20/winq.zip" .ZIP}}'
+    cmds:
+      - uv run --no-project python winq.py "{{.ZIP}}"
   setup:
     cmds:
       - smolvm machine ls
@@ -31,17 +36,19 @@ tasks:
       - '{{.USER_EXEC}} python3 audit.py {{.STAGE}}'
   export:
     cmds:
-      - if [ "{{.STAGE}}" != m0 ]; then task audit STAGE={{.STAGE}}; fi
+      - task audit STAGE={{.STAGE}}
       - mkdir -p {{.DEST}}
       - for: [bzImage, rootfs.ext2]
         cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}
       - cp test.py {{.DEST}}/
       - if [ "{{.STAGE}}" != m0 ]; then cp check.nu {{.DEST}}/; fi
       - for: [packages.json, build.txt, audit.json]
-        cmd: if [ "{{.STAGE}}" != m0 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}; fi
-      - if [ "{{.DEST}}" != dist ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/tools.ext2 {{.DEST}}/tools.ext2 && cp gpu.py gpu.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m22 ] || [ "{{.STAGE}}" = m3 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m3 ]; then cp external/zed/editor.nu {{.DEST}}/; fi
+        cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}
+      - if [ "{{.DEST}}" != dist ] && [ "{{.STAGE}}" != m0 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/tools.ext2 {{.DEST}}/tools.ext2 && cp gpu.py gpu.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m22 ] || [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ]; then cp external/zed/editor.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m4 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/m4/images/empty-home.ext4 {{.DEST}}/empty-home.ext4; fi
+      - if [ "{{.STAGE}}" = m4 ]; then cp external/m4/bridge.py external/m4/*.nu {{.DEST}}/; fi
   test:
     deps: [export]
     cmds:
@@ -68,9 +75,7 @@ tasks:
       - uv run --no-project python m23.py native
   m23:m0-export:
     cmds:
-      - mkdir -p dist/m23/m0
-      - for: [bzImage, rootfs.ext2]
-        cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/output/images/{{.ITEM}} dist/m23/m0/{{.ITEM}}
+      - task export STAGE=m0
   m23:regress:
     cmds:
       - for: [m0, m1, m2, shm]
@@ -89,3 +94,18 @@ tasks:
     cmds:
       - ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2200 Administrator@127.0.0.1 hostname
       - uv run --no-project python m23.py rdp
+  m4:run:
+    dir: dist/m4
+    cmds:
+      - uv run --no-project python ../../winq.py --check
+      - if [ ! -e home.ext4 ]; then cp -n empty-home.ext4 home.ext4; fi
+      - >-
+        ../tools/winq-11.2.0/qemu-system-x86_64.exe
+        -accel whpx -cpu host -machine q35 -m 4096M -vga none
+        -device virtio-vga-gl,blob=on,hostmem=1G,venus=on,xres=1280,yres=800
+        -display sdl,gl=on -monitor none -serial stdio
+        -nic user,model=virtio-net-pci,ipv6=off
+        -kernel bzImage
+        -drive file=rootfs.ext2,format=raw,if=virtio,snapshot=on
+        -drive file=home.ext4,format=raw,if=virtio
+        -append "rootwait root=/dev/vda console=ttyS0 net.ifnames=0 systemd.wants=niri.service"

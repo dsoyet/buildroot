@@ -99,6 +99,38 @@ def verify(vm, expect, images, port, result):
                 for keys in actions:
                     press(*keys.split("-"))
                     time.sleep(0.35)
+                if result.get("m4") and phase == "READ":
+                    expect(b"TERMINAL-READY\r\n")
+                    def type_command(command):
+                        for char in command:
+                            press({" ": "spc", ".": "dot"}.get(char, char))
+                            time.sleep(0.13)
+                        press("ret")
+                        time.sleep(1.5)
+                    for index in range(2):
+                        press("ctrl", "grave_accent")
+                        time.sleep(2)
+                        type_command("nu term.nu")
+                        capture_window(vm.pid, images / f"terminal{index}.ppm", live=True)
+                        type_command("exit")
+                    expect(b"ACP-READY\r\n")
+                    press("ctrl", "shift", "g")
+                    time.sleep(1)
+                    capture_window(vm.pid, images / "git.ppm", live=True)
+                    press("ctrl", "g")
+                    time.sleep(0.25)
+                    press("d")
+                    time.sleep(0.75)
+                    press("ctrl", "alt", "b")
+                    time.sleep(1.5)
+                    capture_window(vm.pid, images / "diff.ppm", live=True)
+                    started = time.monotonic()
+                    press("ctrl", "alt", "c")
+                    expect(b"AGENT-REPLIED\r\n")
+                    result["auth_required_seconds"] = time.monotonic() - started
+                    time.sleep(4)
+                    capture_window(vm.pid, images / "agent.ppm", live=True)
+                    expect(b"ACP-V1-AUTH-REQUIRED\r\n")
                 expect(f"{phase}-SAVED\r\n".encode())
                 press("meta_l", "q")
             expect(b"ZED-PASS\r\n")

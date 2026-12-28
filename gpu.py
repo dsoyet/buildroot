@@ -48,7 +48,7 @@ def sample(pid):
 
 def configure(cmd, images, desktop=False):
     version = subprocess.check_output([cmd[0], "--version"], text=True).splitlines()[0]
-    if "version 11.0.0" not in version:
+    if "version 11.2.0 (winq-11.2)" not in version:
         raise RuntimeError(version)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -112,8 +112,11 @@ def verify(vm, expect, images, port, result):
             gl = pool.submit(sample, vm.pid)
             expect(b"VK-BEGIN\r\n")
             vk = pool.submit(sample, vm.pid)
+            expect(b"INTEL-BEGIN\r\n")
+            intel = pool.submit(sample, vm.pid)
             expect(b"GPU-END\r\n")
             shot.result()
+            result["intel"] = intel.result()
             result["gl"], result["vk"] = gl.result(), vk.result()
         boot = (images / "boot.log").read_text(errors="replace")
         loaded = sorted(set(re.findall(r"calling init: (/\S+)", boot)))
@@ -146,7 +149,11 @@ def verify(vm, expect, images, port, result):
                     and "engtype_3d" in row["InstanceName"] for row in result[phase])]
         result["gl_gpu"] = active("gl") if "GL-EXIT=0" in boot else []
         result["vk_gpu"] = active("vk") if "VENUS-DRAW-PASS" in boot else []
+        result["intel_gpu"] = active("intel")
+        intel_log = boot.split("INTEL-BEGIN", 1)[1]
         result["checks"] = {
+            "intel_hardware": any("Intel" in name for name in result["intel_gpu"])
+                and "GPU Virtio-GPU Venus (Intel" in intel_log and "VENUS-DRAW-PASS" in intel_log,
             "runtime": bool(loaded) and not result["unknown"],
             "scanout": sum(abs(r-b) > 40 for r,b in zip(pixels[::3],pixels[2::3])) > 1000,
             "virgl": bool(re.search(r"Rendered [1-9]\d* frames", boot)) and bool(re.search('renderer: "virgl', boot, re.I)) and "GL-EXIT=0" in boot,

@@ -18,4 +18,11 @@ for i in 1..30 {
     ^/tmp/tools/draw 0 out> /dev/null
     require ($env.LAST_EXIT_CODE == 0) 'repeat'
 }
+print 'INTEL-BEGIN'
+^/tmp/tools/draw 1
+require ($env.LAST_EXIT_CODE == 0) 'Intel readback'
+for i in 1..30 {
+    ^/tmp/tools/draw 1 out> /dev/null
+    require ($env.LAST_EXIT_CODE == 0) 'Intel repeat'
+}
 print 'GPU-END'
