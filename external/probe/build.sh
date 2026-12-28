@@ -8,7 +8,7 @@ for stage in vert frag; do
     "$out/host/bin/glslangValidator" -V --vn "$stage" -o "$stage.h" "$src/test.$stage"
 done
 "$out/host/bin/x86_64-linux-gcc" -Os -s -I. "$src/draw.c" -lvulkan -o "$out/images/tools/draw"
-if [[ $out == */m22 ]]; then
+if [[ $out == */m22 || $out == */m4 ]]; then
     for name in xdg-shell presentation-time; do
         xml="$out/staging/usr/share/wayland-protocols/stable/$name/$name.xml"
         "$out/host/bin/wayland-scanner" client-header "$xml" "$name.h"

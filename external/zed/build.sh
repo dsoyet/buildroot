@@ -9,11 +9,16 @@ export AR_x86_64_unknown_linux_gnu=x86_64-linux-ar
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gcc
 export PKG_CONFIG_ALLOW_CROSS=1 CARGO_PROFILE_RELEASE_FAST_DEBUG=0 CARGO_PROFILE_RELEASE_FAST_OPT_LEVEL=1
 export PATH="$PWD/m3/rust/bin:$PATH"
-mkdir -p m3
-export CARGO_TARGET_DIR="$PWD/m3/target"
+stage_name=${1:-m3}
+case $stage_name in
+    m3) export CARGO_TARGET_DIR="$PWD/m3/target" ;;
+    m4) export CARGO_TARGET_DIR="$PWD/m4/zed-target"; test -f m3/rust/.ready ;;
+    *) exit 2 ;;
+esac
+mkdir -p "$stage_name"
 recipe=$PWD/external/zed
-exec > >(tee m3/compile.log) 2>&1
-cd m3
+exec > >(tee "$stage_name/compile.log") 2>&1
+cd "$stage_name"
 unpack() {
     if [ ! -f "$1" ] || ! echo "$2  $1" | sha256sum -c --status; then
         curl --retry 3 -fsSL "$3" -o "$1.part"
@@ -23,7 +28,7 @@ unpack() {
     mkdir -p "$4"
     tar xf "$1" -C "$4" --strip-components=1
 }
-if [ ! -f rust/.ready ]; then
+if [[ $stage_name == m3 && ! -f rust/.ready ]]; then
     while read -r component hash; do
         name=$component-1.100.0-x86_64-unknown-linux-gnu.tar.xz
         unpack "$name" "$hash" "https://static.rust-lang.org/dist/2026-11-12/$name" "install-$component"
@@ -36,6 +41,11 @@ EOF
     touch rust/.ready
 fi
 zed=a598cd8e7e9bba8f6ecbfd609c7ea34e623dcf47
+zed_hash=5766a9c9fe257f905b5a6712ca86b2f9b7e0bdd16bab6423cc4ea4fe9b46d359
+if [[ $stage_name == m4 ]]; then
+    zed=9c3882a219e124202f2ad9551ea839148ad66d0f
+    zed_hash=29f0c963e3f2bce0400d809b8c015ddfccd09ac2c3e6899ee85745f01c8710a0
+fi
 gpui=72729192efec27c9f1072f5fba3c272dc38ee2fa
 # Publish the three sibling trees together only after both patches apply.
 key=$(sha256sum "$recipe"/{build.sh,gpui.patch,vulkan.patch} | sha256sum | cut -d' ' -f1)
@@ -44,7 +54,7 @@ src=$PWD/sources/$key
 if [ ! -d "$src" ]; then
     mkdir -p sources
     stage=$(mktemp -d "$PWD/sources/unpack.XXXXXXXX")
-    unpack "zed-$zed.tar.gz" 5766a9c9fe257f905b5a6712ca86b2f9b7e0bdd16bab6423cc4ea4fe9b46d359 "https://codeload.github.com/dsoyet/zed/tar.gz/$zed" "$stage/editor"
+    unpack "zed-$zed.tar.gz" "$zed_hash" "https://codeload.github.com/dsoyet/zed/tar.gz/$zed" "$stage/editor"
     unpack gpui.tar.gz 865b06745d9042cc6339edb96810d4816266a76bb463a63b9dc4c0c3807c0ec3 "https://codeload.github.com/zed-industries/gpui/tar.gz/$gpui" "$stage/gpui"
     unpack hal.crate 97ba5a341557bbb85a670e1f710ea500d069013d4add5b23eea7548a3755e2db https://static.crates.io/crates/wgpu-hal/wgpu-hal-31.0.1.crate "$stage/hal"
     patch -d "$stage/gpui" -p1 --fuzz=0 < "$recipe/gpui.patch"
@@ -61,6 +71,11 @@ fi
 cargo build "${args[@]}" --profile release-fast --locked --bin zed -j16
 cd /storage/brhello
 export PATH="$PWD/m22/host/sbin:$PATH"
+if [[ $stage_name == m4 ]]; then
+    x86_64-linux-strip -o m4/zed.bin "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release-fast/zed"
+    chmod 755 m4/zed.bin
+    exit 0
+fi
 images=m3/images
 mkdir -p "$images"
 cp --sparse=always m22/images/{bzImage,rootfs.ext2,tools.ext2,packages.json} "$images/"
