@@ -8,7 +8,7 @@ test "$(id -u)" = 0
 rev=$1
 shift
 test "$#" = 4
-export PATH="$PWD/m51/host/bin:$PATH"
+export PATH="$PATH:$PWD/m51/host/bin"
 for part in m14 m15 m16 m17; do
     exec {fd}<"$part"
     flock -n "$fd" || { echo "$part busy" >&2; exit 1; }
