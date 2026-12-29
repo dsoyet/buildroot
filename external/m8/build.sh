@@ -15,13 +15,15 @@ grep "  $lib.tar.bz2$" ../buildroot-2026.11/package/alsa-lib/alsa-lib.hash |
         tar -xf "$lib.tar.bz2"
     fi
     cd "$lib"
-    if ! test -f Makefile || test ../src/build.sh -nt Makefile; then
+    if ! test -f Makefile || ! cmp -s ../src/build.sh .m8-build; then
+        if test -f Makefile; then make clean; fi
         CFLAGS="-Os" LDFLAGS="-lm" ./configure --host=x86_64-linux --prefix=/usr \
             --disable-static --disable-aload --disable-hwdep --disable-rawmidi --disable-seq \
             --disable-ucm --disable-python --disable-topology --disable-old-symbols \
-            --with-pcm-plugins=plug,route,rate --with-ctl-plugins= --with-max-cards=1
+            --with-pcm-plugins=plug,route,rate,dmix --with-ctl-plugins= --with-max-cards=1
+        cp ../src/build.sh .m8-build
     fi
-    make -j2
+    make -j8
     make DESTDIR="$PWD/../sdk" install
 )
 install -Dm644 sdk/usr/lib/libasound.so.2 root/usr/lib/libasound.so.2
