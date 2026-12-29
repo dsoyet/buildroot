@@ -136,7 +136,7 @@ M0 已完成的 GCC/glibc 交叉工具链是优先复用的资产。
 初期仅支持 x86_64 QEMU 测试配置。后续按真实设备添加专用配置，复用公共用户态定义，根据硬件选择内核驱动、固件、CPU 特性及镜像布局。不同设备不能复用不兼容的 SDK。
 
 - 早期使用现有 Linux 内核与扩展文件系统镜像，QEMU 通过直接加载内核和 rootfs 启动；暂不要求 UEFI 或 bootloader。
-- 真机启动阶段再确定引导方案、分区、文件系统及安装方式。未获得授权前不得修改物理磁盘或安装引导程序。
+- 真机按第 8 节限定的设备、分区与启动方式安装。其他物理盘及引导变更仍需单独授权。
 - 系统更新通过修改项目定义、重建、验证并部署对应镜像。用户数据和运行时状态必须与可重建系统区分，设备密钥不进入镜像源码或公共仓库。
 - 允许阶段性保留普通可写根文件系统；不承诺现阶段实现某种自动迁移或原子更新机制。
 
@@ -314,6 +314,12 @@ Rust 原生 Wayland 键盘列表，用 Niri 快捷键启动。支持上级与路
 - 在首个可用目标前实现完整桌面、全硬件适配、蓝牙、通话、屏幕共享或全部输入法功能。
 - 在无明确功能需求时追求所有组件均使用 Rust，或为减少镜像大小破坏功能完整性。
 
-## 8. 当前执行边界
+## 8. 当前执行边界与 M10
 
-仅执行 M6–M8 虚拟机阶段，工作流并行隔离，统一集成验收。CS64 负责宿主构建与实屏验收，Linux 大型组件使用 7945HX 现有环境增量构建。必要上游修复使用独立分支或 Fork，记录来源，不覆盖 Core 交付包，不修改无关项目。不得放宽依赖边界。
+CS64 控制 7945HX 增量构建独立 UX5406SA Profile。复用 M8 用户态、SDK、Linux 6.18、Mesa、Chromium 和 Rust 缓存，保留全部 VM Profile。以 Live ISO 实测为准，仅加入必要驱动及固件。
+
+- Core Ultra 7 258V 的 Arc 140V 使用 Xe KMS、Iris、ANV、EGL/GBM 和 DMA-BUF，在 eDP-1 运行普通用户 Niri、Zed 和沙箱 Chromium。排除虚拟 GPU 驱动和无条件 Venus 特例。
+- Intel 8086:a840（实机识别为 BE201）使用 iwlwifi、精简无线客户端、networkd DHCP 与 DNS。凭据仅留设备受限文件，SSH 仅接受 bestnix operator 公钥。支持内置键盘、ASUF1208、USB HID、亮度、SOF SoundWire 双声道播放、dmix、音量及静音。沿用依赖禁令，排除 NetworkManager、BlueZ、PipeWire、PulseAudio 和 WirePlumber。
+- 核对 Samsung MZVL21T0HCLR-00B00 S676NL0W386565，只在已有 ext4 p5（PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602）部署保留元数据的文件树，更新保护用户数据和设备配置。ESP p1（7d25cbf4-682c-4b77-af05-6e288761c630）只写 EFI/Linux 下 Buildroot 专用文件。禁止重新分区、格式化或改动其他分区及 Ventoy。
+- systemd-stub UKI 包含内核、必要 initrd、根 PARTUUID 命令行和 os-release。UEFI 直启 buildroot.efi，更新保留 buildroot-previous.efi。核查哈希、固件及启动项，独立启动项首次用 BootNext，保留 BootOrder 和安全设置。启动或 SSH 失败即停止重启，由 Live ISO 恢复。
+- 仅做真机核心验收，检查启动、存储、自动联网及 SSH、内屏与输入、Zed 编辑保存、ACP 认证界面、HTTPS/CDP、Intel 实机 WebGL2 和动态 WebGPU Canvas 读回及画面、中文输入、文件管理与选择、音频、依赖与权限和正常关机或一次重启。长期测试、性能与续航、历史回归、挂起、硬解和温控留待另行授权。不开发麦克风、摄像头、指纹、NPU 或蓝牙。

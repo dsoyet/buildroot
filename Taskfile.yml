@@ -224,3 +224,21 @@ tasks:
   remote:all:
     cmds:
       - uv run --no-project python remote.py all
+  m10:probe:
+    cmds:
+      - uv run --no-project python m10.py probe
+  m10:build:
+    cmds:
+      - uv run --no-project python m10.py build
+  m10:export:
+    cmds:
+      - uv run --no-project python m10.py export
+  m10:install:
+    cmds:
+      - uv run --no-project python m10.py install
+  m10:update:
+    cmds:
+      - uv run --no-project python m10.py update
+  m10:test:
+    cmds:
+      - uv run --no-project python m10.py test

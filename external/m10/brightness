@@ -1,0 +1,13 @@
+#!/usr/bin/nu -n
+def main [direction: string] {
+    let dir = '/sys/class/backlight/intel_backlight'
+    let max = (open -r ($dir | path join max_brightness) | into int)
+    let current = (open -r ($dir | path join brightness) | into int)
+    let step = match $direction {
+        up => { $max // 20 }
+        down => { 0 - ($max // 20) }
+        _ => { error make {msg: "Usage: brightness up|down"} }
+    }
+    let target = ([1 ([$max ($current + $step)] | math min)] | math max)
+    ^busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetBrightness ssu backlight intel_backlight $target
+}

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- [M10 Zenbook S 14](#m10-zenbook-s-14) 已在 UX5406SA 上通过 UKI 直启和一次重启。两次均使用 BootNext，保留原 BootOrder。交付时另设了一次 BootNext=0001，供拔掉 Ventoy 后下次开机使用。实体输入、内屏观感和听感待现场确认。
+
 - M6–M8 核心验收通过。运行集成镜像用 `task m8:run`，默认 `task run` 仍指向稳定的 M5.2。
 
 - M5.2 默认使用 Core V2.7 单窗口 Win32 Vulkan 后端。原生 Wayland Chromium 的 WebGPU 动态 Canvas、硬件 WebGL2、计算读回与宿主窗口实际呈现已通过。使用 `task run` 或 `task m52:run`。
@@ -15,6 +17,38 @@
 - M4 无账号回归已通过。ChatGPT 认证、真实模型响应、Agent 文件修改与构建测试、认证持久化待用户手动验证。
 
 ## 构建与验收
+
+### M10 Zenbook S 14
+
+仅适用于 UX5406SA、Core Ultra 7 258V、Samsung MZVL21T0HCLR-00B00（S676NL0W386565）。仅写已有 ext4 p5 和 ESP p1 的 Buildroot 文件，分区标识见 [SPEC.md](SPEC.md#8-当前执行边界与-m10)。不格式化、不安装启动管理器。Windows 端从项目根运行，依赖同级 bestnix 的 `hosts/operator.pub`、SSH、uv、Task 和 FFmpeg。
+
+| 入口 | 运行环境和结果 |
+| --- | --- |
+| `task m10:probe` | 目标启动 NixOS Minimal Live，连好 WPA-PSK 网络，已授权 operator 密钥。核对机型、磁盘、未挂载的 PARTUUID、文件系统、SetupMode=1、SecureBoot=0。将设备报告、指定固件与匹配 CPU 的微码缓存到 `dist/m10`。 |
+| `task m10:build` | 7945HX 上的 `/var/lib/machines/br-m51/storage/brhello` 需保留 M8 镜像、审计、SDK、内核源码包和 Chromium 输出。以 brhello 构建，宿主只读挂载 M8 并保留元数据，生成独立 `m10/images`。 |
+| `task m10:export` | 取回 `root.tar.zst`、`buildroot.efi`、内核配置和审计，校验 SHA-256。 |
+| `task m10:install` | 仅首次从 Live 执行。p5 除 boot 和 lost+found 外须为空。解包到内存，rsync 保留 UID、GID、权限、链接、ACL 和扩展属性，再按校验和比对。最后设置 BootNext，**不自动重启**。 |
+| `task m10:update` | 同样从 Live 更新现有安装。保护 home、root、var、machine-id、主机密钥、公钥和无线配置，不清除未列出的旧文件。仅 UKI 留上一版，根文件树无整盘回滚。 |
+| `task m10:test` | 在 Buildroot 启动并进入 Niri 后执行。保持前台可见，先关闭其他 Chromium。校验安装时记录的 SSH 主机公钥，检查系统、播放、ACP、HTTPS、CDP、进程权限、GPU 读回与 Niri 连续截图。输出在 `dist/m10`，不登录账号、不重启。 |
+
+Live 地址为 `root@192.168.50.120`。安装器从本机活动连接提取 SSID 和 PSK，在设备上生成 root 独占的 `/etc/wpa_supplicant.conf` 和 Ed25519 主机密钥，不将其传回 CS64。正式系统锁定 root 口令，仅支持 operator 公钥 SSH，禁用转发。管理 shell 为 BusyBox sh，桌面用户使用 Nu。wpa_supplicant 2.12 仅用 nl80211、libnl 3.12.0 和已有 OpenSSL，networkd 按 MAC 请求 DHCP，resolved 处理 DNS，OpenSSH 10.6p2 复用已有构建。
+
+启动前用 Live 的 `efibootmgr -v` 核对 Buildroot 路径、BootNext 和原 BootOrder，再运行 `systemctl reboot`。本机启动项为 0001，原顺序为 0003,0000。BootNext 一次有效，未改默认项时可从固件菜单选择 Buildroot。若启动或 SSH 失败，停止重启，从 Live 核对磁盘和日志，再选择 `EFI/Linux/buildroot-previous.efi` 或修复文件树。ESP 只按需挂载。systemd-stub 的随机种子路径限定到 `EFI/Linux/br10.rnd`，不会更新其他系统的共享种子。
+
+#### 硬件与实现
+
+- 以 M8 `ba3cc2a` 的已校验用户态为基础，保留 Rust 应用、Zed、文件工具、拼音、ALSA 和原有 VM 构建。Linux 6.18.7 内建 EFI、NVMe、ext4、键盘、USB HID、I²C HID 和背光。initrd 仅含 CPUID 000b06d1 对应的 Intel 微码 0x128。77 个模块包含 Xe、Wi-Fi、SOF 和依赖，MEI GSC proxy 在单独源码树允许 Xe。未引入 VirGL、Venus、VirtIO GPU。
+- Arc 140V 8086:64a0，Mesa 26.2.8 Iris、ANV、EGL、GBM、DMA-BUF。LLVM/Clang 19 仅供构建机生成 Mesa 着色器。Chromium 在 M8 私有副本撤回 Venus 补丁，切换沙箱 ICD 路径。Iris 比较两个 DRM 文件描述符时触发 seccomp，GPU 进程仅增加 fcntl 的 F_DUPFD_QUERY 命令。WebGPU 使用 Vulkan 与 GL 互操作，浏览器合成仍走 GL。
+- 实机 iwlwifi 将 8086:a840 识别为 BE201 320MHz，iwlmld 载入 bz-b0-fm-c0-101.ucode。连同 pnvm、监管库及签名，Xe 的 xe2lpd_dmc、lnl_guc_70、lnl_huc、lnl_gsc_1，SOF 的 sof-lnl.ri、IPC4 库、sof-lnl-cs42l43-l0-cs35l56-l23-2ch.tplg 和 10431e13 四路功放固件共 16 个文件，详见 `external/m10/firmware.sh`。另从 7945HX 校验并补入 cs42l43.bin，共 17 个。首次缺失该文件会导致声卡延迟探测无法完成。
+- 8086:a828 SOF SoundWire 的扬声器使用 hw:0,2，dmix 共享 S16_LE 48 kHz 双声道。直接控制四个 CS35L56 的 Speaker Volume 和 Switch，无需 UCM 服务。使用 `audio 65`、`audio mute`、`audio unmute` 和 `audio test`。亮度键通过登录会话调用 logind，实测 400 → 380 → 400。其余快捷键沿用 M8，Zed 打开项目后按 Ctrl+Alt+C 进入 Codex ACP。
+
+#### 2026-12-29 真机记录
+
+两次读取 BootCurrent=0001、LoaderImageIdentifier=\EFI\Linux\buildroot.efi，systemd-stub 262.2。最终 UKI 为 7,378,432 字节，SHA-256 为 `cb65e7641e7fcf4f334e0c703b4ae08e934953e3e56cde62949179ba3b4b0f0e`，上一版已在 ESP 逐字节核对。最终导出根归档 SHA-256 为 `2faf761bfff6d9383555271d1d73bc27933b8c5e534e3fcc364292de03137ea0`。首次安装后按文件同步了修复版 Chromium、背光脚本和 CS42L43 固件，与最终审计哈希一致。重启后 p5 ext4 可写，Wi-Fi、SSH、音频与普通用户会话自动恢复。systemd 无失败单元。
+
+Niri 在 eDP-1 使用 2880×1800、120 Hz、缩放 2，持有内置键盘和 ASUF1208 触摸板的事件设备。Zed 自动启动并选择 Intel LNL Vulkan。使用临时 uinput 键盘验证拼音候选、Zed 保存 `m10你好`、Codex ACP 认证界面、Alt+E 文件管理器和 Chromium Ctrl+O 经 FileChooser 打开同一文件。测试模块已卸载，未进入镜像。ACP 0.16.0 返回 -32000 Authentication required。双路播放时四个功放从 suspended 转为 active，静音和音量回读通过。上述证据不代替实际按键、指针、屏幕和扬声器的现场确认。
+
+最终 `task m10:test` 取得 HTTPS 200，WebGL2 红色中心、WebGPU 黄色中心，背景均为蓝色。Niri 截图缩放到 480 像素宽后，三角形中心分别从 214 移至 268.5、从 302.5 移至 215。CDP 识别 8086:64a0，WebGPU 返回 intel / xe-2lpg、非回退适配器。静态检查 234 个用户态 ELF，仅保留原 D-Bus helper 特殊权限。Chromium 内含软件 ICD 名称字符串，未打包或映射对应实现。GPU 进程映射 Intel ANV、Gallium 和 Wayland，GPU 与 renderer 的 seccomp、NoNewPrivs、普通用户及 renderer 命名空间检查通过。测试期间有一次 DNS 解析超时，随后 resolved、curl 和 Chromium 均正常。
 
 ### M6–M8 增量桌面
 
