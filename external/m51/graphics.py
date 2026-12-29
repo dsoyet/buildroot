@@ -49,7 +49,7 @@ def triangle(path, yellow):
     return {"x": median(x for _, x in rows), "rows": len(rows), "base": bottom}
 
 
-def observe(pid, output, mode, stats, report):
+def observe(pid, output, mode, stats, report, *, screen=False):
     """Sample a single foreground animation and correlate the active adapter."""
     yellow = mode == "canvas"
     run = report[mode]
@@ -60,7 +60,7 @@ def observe(pid, output, mode, stats, report):
         for index in range(8):
             time.sleep(0.19)
             path = output / f"{mode}-{index}.ppm"
-            capture_window(pid, path, live=True)
+            capture_window(pid, path, live=True, screen=screen)
             frames.append({"time": time.time(), **triangle(path, yellow)})
         run["engines"] = engines.result()
     after = stats()
@@ -70,7 +70,7 @@ def observe(pid, output, mode, stats, report):
     run["raf_fps"] = 1000 * (after["frames"] - before["frames"]) / (after["lastMs"] - before["lastMs"])
     run["distinct_positions"] = len({round(frame["x"]) for frame in frames})
     if run["distinct_positions"] < 3:
-        raise RuntimeError(f"{mode} frozen on SDL")
+        raise RuntimeError(f"{mode} frozen in the host window")
     run["active"] = [
         name for luid, name in report["adapters"].items()
         if re.search(r"NVIDIA|Intel", name, re.I)

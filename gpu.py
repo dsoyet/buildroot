@@ -165,11 +165,11 @@ def verify(vm, expect, images, port, result):
     finally:
         save()
 
-def capture_window(pid, path, *, live=False):
+def capture_window(pid, path, *, live=False, screen=False):
     # Accelerated SDL scanouts can lack a QMP software surface.
     from ctypes import wintypes as w
     user, gdi = c.windll.user32, c.windll.gdi32
-    user.SetThreadDpiAwarenessContext(-4)
+    user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
     handles = []
 
     @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -184,6 +184,17 @@ def capture_window(pid, path, *, live=False):
 
     user.EnumWindows(visit, 0)
     _, hwnd, width, height = max(handles)
+    # Vulkan swapchains can leave the window DC with a stale redirected
+    # bitmap. Sample the composited desktop at the physical client origin.
+    origin = w.POINT()
+    if screen:
+        if not live or not user.ClientToScreen(hwnd, c.byref(origin)):
+            raise RuntimeError("Missing live display origin")
+        for x in (0, width // 2, width - 1):
+            for y in (0, height // 2, height - 1):
+                if user.WindowFromPoint(w.POINT(origin.x+x, origin.y+y)) != hwnd:
+                    raise RuntimeError("QEMU display obscured")
+        hwnd = None
     dc = user.GetDC(hwnd)
     dest = gdi.CreateCompatibleDC(dc)
     bitmap = gdi.CreateCompatibleBitmap(dc, width, height)
@@ -192,7 +203,7 @@ def capture_window(pid, path, *, live=False):
         if not live:
             if not user.PrintWindow(hwnd, dest, 3):
                 raise RuntimeError("PrintWindow failed")
-        elif not gdi.BitBlt(dest, 0, 0, width, height, dc, 0, 0, 0x00CC0020):
+        elif not gdi.BitBlt(dest, 0, 0, width, height, dc, origin.x, origin.y, 0x40CC0020):
             raise RuntimeError("BitBlt failed")
         gdi.SelectObject(dest, prev)
         header = (c.c_int * 10)(40, width, -height, 1 | (32 << 16))

@@ -4,6 +4,7 @@
 
 ## 当前状态
 
+- M5.2 默认使用 Core V2.7 单窗口 Win32 Vulkan 后端。原生 Wayland Chromium 的 WebGPU 动态 Canvas、硬件 WebGL2、计算读回与宿主窗口实际呈现已通过。使用 `task run` 或 `task m52:run`。
 - M0–M2.2：最小系统与 Niri 会话已通过验收。
 - M2.3：已修复 Linux Venus 默认 DMA-BUF 呈现和窗口销毁死锁，未使用 wl_shm 回退；Win32 PBO 路径仍包含一次 GPU 拷贝。
 - Windows Guest：已恢复 SSH，Venera 原始 QEMU 卡死已解除；中间构建通过 D3D11/12、Vulkan 绘制及读回。最终构建冷启动和关机通过，但桌面黑屏、重启异常仍未解决，RDP 仅验证协议协商。
@@ -12,6 +13,53 @@
 - M4 无账号回归已通过。ChatGPT 认证、真实模型响应、Agent 文件修改与构建测试、认证持久化待用户手动验证。
 
 ## 构建与验收
+
+### M5.2 无 SDL 后端与动态 Canvas
+
+```powershell
+task m52:guest  # 在已有 7945HX 节点增量构建并导出，已有 dist/m52-guest 时可跳过
+task m52:build  # 部署已校验的 native-min.zip 与客体到独立目录
+task m52:test   # CS64 独占可见桌面，保持测试窗口无遮挡
+task m52:run
+```
+
+默认包为 `../core/dist/v27/native-min.zip`，可用 `ZIP=路径` 指定同一校验值的副本。运行时目录为 `dist/tools/winq-v27-native-min`。根盘按快照启动，首次交互启动仅在 `dist/m52/home.ext4` 不存在时复制空白模板。验收只写测试副本。旧版回退使用 `task m51:run`，仍使用原 SDL、M5.1 镜像和原用户盘。诊断旧客体可用 `task m52:build GUEST=dist/m51` 后执行 `task m52:test`，预期导入失败。再执行默认的 `task m52:build` 恢复新版。
+
+| 固定项 | Git 提交或 SHA-256 |
+| --- | --- |
+| Core v26-v27 | `b715a916a37f0d09f5d31a3c91927f8b0312383c` |
+| QEMU win32-vulkan-display | `a1c87498d96e71d11e3cfbb2d0ae60a2f296062c` |
+| virglrenderer win32-vulkan-display | `8bcec45ff8bd7e829522a245fb127079680c6980` |
+| native-min.zip | `3b14da2581488c5f57c546a6e098c8f9aa88f1f2b4bd637bd5939f0d270b4898` |
+| qemu-system-x86_64.exe | `74e4fda48bdf31db7e6a9923c02fbde6d167a2da52fb8511bed91faadb4b36da` |
+| libvirglrenderer-1.dll | `075002d5e21fecfc672467e3440d43b245a85faa033d1ab5f9ef2fb9b11e2b28` |
+| native-compat.zip（仅核对） | `94bdcf49eec1dbb438d1e22d80e9256a081537e79a6065c40ecbd5a4078b7599` |
+| renderer.zip（仅核对） | `564113b4f5155532260dda30b229dbd3abb9c8adc898a5d1bc1aece26240bc4f` |
+| 本次 M5.2 rootfs.ext2 | `85354b924ba47a4ca7a2afc8360dbfd3f858945d1bbfb8094d2f9069cbf10f8c` |
+| 本次 chrome | `1fe61f1e7181a53529ef11e4fb3d382ca9d0ac695fc5c408d0a2c44e8931f35f` |
+
+#### 故障和修复
+
+同一 M5.1 镜像（`ec159fad…`）在原 SDL 和新版原生后端均出现 `Instance dropped in popErrorScope` 与 SIGABRT。Dawn 的 `DmaBufImporter::GatherMemoryRequirements` 调用 Venus 查询内存属性。Windows VirGL 普通 GL 纹理无法导出可供 Venus 使用的外部内存，proxy 记录 `unexpected fd_type -1`，随后 `vkGetMemoryResourcePropertiesMESA` 报 `invalid res_id 139`，命令环停止。故障发生在显示后端收到该帧之前。
+
+[m52-webgpu 分支补丁](external/m52/venus-canvas.patch) 基于 M5.1 已打补丁的 Chromium 159.0.8154.112 和内置 Dawn。WebGPU 交换链首次使用尚未写入、无已有 GL 视图的单平面图像时，在同一 Dawn Vulkan 设备分配 LINEAR DMA-BUF，沿用驱动返回的行距、偏移和长度。导出的 fd 保持分配存活。Dawn 和 GL 经原有 NativePixmap、SharedTextureMemory 与 SyncFD 路径共享。保留默认 DMA-BUF，未启用 CPU 帧读回、wl_shm 回退或软件绘制。宿主可使用既有 PBO GPU 拷贝路径。
+
+#### 构建与实测
+
+复用远端 `/storage/brhello/m51` 的 Chromium Ninja 输出和 SDK。增量 Ninja 最终 94 步，日志中 chrome 链接结束于 17.28 秒，未单独计量完整打包与传输耗时。脚本退出时撤回源码补丁，仅在 M5.1 根盘副本替换 chrome 和 Niri PAM 配置。原镜像自启动 Zed 继承了 CAP_WAKE_ALARM，M5.2 在 PAM 限制此权限，实测 Niri 与 Zed 的 CapEff 均为零。镜像和报告导出至 `dist/m52-guest`。Buildroot 2026.11、Linux 6.18.7、Mesa 26.2.8，内核 6,898,688 字节，根盘 2 GiB，含元数据实际占用 1455.14 MiB。登录后启动 Niri 前 MemAvailable 8,000,364 KiB。静态审计 230 个 ELF，运行映射未见 X11、GTK、GLib、Cairo、Pango。GPU、renderer 沙箱和正常 TLS 校验保留。
+
+CS64 本次验收使用 QEMU 11.2.0、WHPX 用户态中断控制器、host CPU、4 vCPU、8 GiB、q35、virtio-vga-gl、blob、1 GiB hostmem、Venus 和 `-display win32-vulkan`。下列记录位于本机 `dist/m52/`。
+
+| 检查 | 结果及证据 |
+| --- | --- |
+| 窗口与输入 | `display.log` 的 HWND 0x3021776 从 936×576 到 Niri 1280×800，缩至 1152×720 后恢复。鼠标按钮触发 IRQ12，Alt+F3 重开普通浏览器并退出，系统正常 Power down。构建关闭 SDL，19 个 PE 的 240 个导入和 `window.json` 的 129 个运行模块均无 SDL。 |
+| 硬件动态呈现 | `cdp.json` 和 `canvas-*.ppm`。RTX 4080 Laptop GPU，Dawn Venus、非回退适配器。61 帧无错误，桌面物理像素中蓝底黄三角的中心横坐标依次为 870、934、956.5、905.5、828、803.5、843.5、918.5。VirGL WebGL2 红三角也有 8 个位置。Wayland 日志的线性 DMA-BUF 45、47、48 反复附着，单平面偏移 0、行距 3196，尺寸 799×810。这是窗口合成缓冲区。 |
+| Chromium | 计算 4096 项逐项匹配，首尾 17、16769042。CDP 建页、导航、执行脚本、关闭，HTTPS example.com 返回 200 secure。GPU PID 407 保持不变。`core-processes.json` 无审计错误。 |
+| 前序冒烟 | 本轮 Niri 和 Zed 自启动成功。复用 `dist/m51/boot-1798527418428934700.log` 中 Zed 保存重读、Nu 终端、Codex ACP 0.16.0 协议 v1 初始化与认证请求，以及 `dist/m51/agent.ppm` 认证界面。未登录或调用模型。 |
+
+诊断中窗口 DC 曾返回静止画面，验收改用物理客户区对应的桌面 DC。早期两次诊断分别遇到浏览器关闭和快捷键启动超时，其中一次退出时出现 VirGL sampler handle 错误。最终单次验收未复现，未判断长期稳定性。WHPX 启动仍记录寄存器 00002095 写入警告。
+
+### 早期阶段
 
 先部署下节的 Windows 工具。在已有 smolvm 构建环境中复用工具链和缓存。
 

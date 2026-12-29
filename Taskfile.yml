@@ -98,6 +98,39 @@ tasks:
     cmds:
       - ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2200 Administrator@127.0.0.1 hostname
       - uv run --no-project python m23.py rdp
+  run:
+    cmds:
+      - task: m52:run
+  m52:guest:
+    cmds:
+      - uv run --no-project --python 3.15 python m52-guest.py
+  m52:build:
+    vars:
+      ZIP: '{{default "../core/dist/v27/native-min.zip" .ZIP}}'
+      GUEST: '{{default "dist/m52-guest" .GUEST}}'
+    preconditions:
+      - sh: test -f "{{.GUEST}}/audit.json" && test -f "{{.GUEST}}/bzImage" && test -f "{{.GUEST}}/rootfs.ext2"
+        msg: 'Missing guest export in {{.GUEST}}'
+    cmds:
+      - uv run --no-project python winq.py --native "{{.ZIP}}"
+      - mkdir -p dist/m52
+      - cp "{{.GUEST}}/bzImage" "{{.GUEST}}/rootfs.ext2" "{{.GUEST}}/audit.json" dist/m52/
+      - cp "{{.GUEST}}/empty-home.ext4" "{{.GUEST}}/tools.ext2" dist/m52/
+      - cd dist/m52 && uv run --no-project python ../../winq.py --native --check
+      - task: m52:scripts
+  m52:scripts:
+    internal: true
+    cmds:
+      - cp check.nu desktop.nu gpu.py test.py dist/m52/
+  m52:test:
+    cmds:
+      - task: m52:scripts
+      - cd dist/m52 && uv run --no-project python ../../winq.py --native --check
+      - uv run --no-project python dist/m52/test.py m52
+  m52:run:
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m52, RAM: 8192M}
   m51:run:
     cmds:
       - task: desktop:run
@@ -109,14 +142,19 @@ tasks:
   desktop:run:
     internal: true
     dir: dist/{{.VERSION}}
+    vars:
+      RUNTIME: '{{if eq .VERSION "m52"}}winq-v27-native-min{{else}}winq-11.2.0{{end}}'
+      BACKEND: '{{if eq .VERSION "m52"}}win32-vulkan{{else}}sdl,gl=on{{end}}'
     cmds:
-      - uv run --no-project python ../../winq.py --check
+      - uv run --no-project python ../../winq.py --check {{if eq .VERSION "m52"}}--native{{end}}
       - if [ ! -e home.ext4 ]; then cp -n empty-home.ext4 home.ext4; fi
       - >-
-        ../tools/winq-11.2.0/qemu-system-x86_64.exe
-        -accel whpx -cpu host -machine q35 -m {{.RAM}} -vga none
+        {{if eq .VERSION "m52"}}unset WINQ_BLOB_VK WINQ_BLOB_GL WINQ_SAMPLE &&{{end}}
+        ../tools/{{.RUNTIME}}/qemu-system-x86_64.exe
+        -accel whpx{{if eq .VERSION "m52"}},kernel-irqchip=off -smp 4{{end}}
+        -cpu host -machine q35 -m {{.RAM}} -vga none
         -device virtio-vga-gl,blob=on,hostmem=1G,venus=on,xres=1280,yres=800
-        -display sdl,gl=on -monitor none -serial stdio
+        -display {{.BACKEND}} -monitor none -serial stdio
         -nic user,model=virtio-net-pci,ipv6=off
         -kernel bzImage
         -drive file=rootfs.ext2,format=raw,if=virtio,snapshot=on

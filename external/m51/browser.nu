@@ -72,7 +72,10 @@ if $restore {
         }
         if $shortcut > 0 { break }
     }
+    if $shortcut == 0 { print (browser-windows $sock | to json -r); ^journalctl -u niri -o cat -n 25 --no-pager }
     require ($shortcut > 0) 'Alt+F3 launch'
+    sleep 2sec
+    print (browser-windows $sock | to json -r)
     let flags = (open --raw $"/proc/($shortcut)/cmdline" | ^tr '\0' '\n')
     require ($flags !~ '--(remote-debugging|no-sandbox|disable-gpu|ignore-certificate-errors)') 'normal browser flags'
     require ((open --raw $"/proc/($shortcut)/status") =~ 'Uid:\s+1000\s+1000\s+1000\s+1000\b') 'shortcut UID'

@@ -13,8 +13,9 @@ from pathlib import Path
 if sys.platform != "win32":
     sys.exit("Run this test on Windows with WHPX.")
 images = Path(__file__).resolve().parent
-m51 = sys.argv[1:] == ["m51"]
-core = m51 and os.environ.get("M51_EXTENDED") != "1"
+m52 = sys.argv[1:] == ["m52"]
+m51 = m52 or sys.argv[1:] == ["m51"]
+core = m52 or (m51 and os.environ.get("M51_EXTENDED") != "1")
 m4 = m51 or sys.argv[1:] == ["m4"]
 editor = m4 or sys.argv[1:] == ["m3"]
 desktop = editor or sys.argv[1:] == ["m22"]
@@ -22,6 +23,12 @@ m2 = desktop or sys.argv[1:] == ["m2"]
 m1 = sys.argv[1:] != ["m0"]
 dist = next(path for path in (images, *images.parents) if path.name == "dist")
 qemu = str(dist / "tools/winq-11.2.0/qemu-system-x86_64.exe")
+if m52:
+    qemu = str(dist / "tools/winq-v27-native-min/qemu-system-x86_64.exe")
+    for key in ("WINQ_BLOB_GL", "WINQ_BLOB_VK", "WINQ_SAMPLE", "M2_GL_ONLY"):
+        os.environ.pop(key, None)
+    (images / "renderer.log").unlink(missing_ok=True)
+    os.environ.update(VIRGL_LOG_LEVEL="debug", VIRGL_LOG_FILE=str(images / "renderer.log"))
 if desktop:
     os.environ.setdefault("M22_NATIVE_WSI", "1")
 if editor:
@@ -84,6 +91,10 @@ exit
 
 if m2:
     port, result = gpu.configure(cmd, images, desktop)
+    if m52:
+        cmd[cmd.index("whpx")] = "whpx,kernel-irqchip=off"
+        cmd[cmd.index("-display")+1] = "win32-vulkan"
+        cmd.extend(["-d", "guest_errors", "-D", "display.log"])
     if editor:
         cmd[cmd.index("1024M")] = "8192M" if m51 else "4096M"
         result["editor"] = True
@@ -108,7 +119,7 @@ if m51:
 
     boots = ["core.log"] if core else [*boots, "browser-resume.log"]
     suite = dist.parent / "external/m51"
-    cdp = runpy.run_path(str(suite / "cdp.py"))
+    cdp = runpy.run_path(str((suite.parent / "m52" if m52 else suite) / "cdp.py"))
     inspect_browser = runpy.run_path(str(suite / "process.py"))["verify"]
 
 for logfile in boots:
@@ -117,12 +128,13 @@ for logfile in boots:
     command = cmd.copy()
     cdp_wire = None
     if logfile != "boot.log":
-        script = (images / "check.nu").read_bytes() + b"\n" + (images / "resume.nu").read_bytes()
-        if core:
-            script = (images / "check.nu").read_bytes() + b"\n" + (suite / "core.nu").read_bytes()
+        session_script = suite / "core.nu" if core else images / "resume.nu"
+        script = (images / "check.nu").read_bytes() + b"\n" + session_script.read_bytes()
+        if m52:
+            script += b"\n" + (suite.parent / "m52/input.nu").read_bytes()
         if browser_boot:
             if not restore:
-                services = runpy.run_path(str(suite / "web.py"))["start"](images)
+                services = [] if m52 else runpy.run_path(str(suite / "web.py"))["start"](images)
             # Only QEMU connects back. Close this ephemeral listener before Chromium starts.
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))
@@ -135,8 +147,13 @@ for logfile in boots:
                             "-device", "virtserialport,bus=devtools.0,nr=1,chardev=pipe,name=cdp"])
             script += b"\n" + (suite / "process.nu").read_bytes()
             script += b"\n" + (suite / "browser.nu").read_bytes().replace(
-                b"M51_RESTORE", b"true" if restore else b"false").replace(
+                b"M51_RESTORE", b"true" if restore or m52 else b"false").replace(
                 b"M51_CORE", b"true" if core else b"false")
+            if m52:
+                script = script.replace(b"--unit=m51-browser ", b"--unit=m51-browser -E WAYLAND_DEBUG=client ")
+                script = script.replace(b"lines | first 180", b"""lines | where {|line|
+    $line =~ 'linux_buffer_params_v1.*(add|create)|wl_surface.*attach|Received signal|GPU process exited|ERROR:|FATAL:|^#'
+} | first 180""")
         Path(drive.name).write_bytes(script + b" " * (-len(script) % 512))
     path = images / logfile
     if path.exists():
@@ -165,7 +182,7 @@ for logfile in boots:
                     raise RuntimeError("Host Venus renderer initialization failed. See gpu.json and boot.log")
                 if m1 and (data.endswith(b"\x1b]133;D;1\x1b\\") or
                            (b"Error: nu::" in data[-600:] and data.endswith(b"\n") and b"\n" in data.split(b"Error: nu::")[-1].rstrip())):
-                    raise RuntimeError("Nushell check failed, see boot.log")
+                    raise RuntimeError(f"Nushell check failed, see {logfile}")
                 if data.endswith(b"\x1b[6n"):
                     vm.stdin.write(b"\x1b[1;1R")
                     vm.stdin.flush()
@@ -182,6 +199,8 @@ for logfile in boots:
                 with listener:
                     cdp_wire, _ = listener.accept()
             expect(b"login: ")
+            if m52:
+                hwnd = cdp["window"](vm.pid)
             timings[logfile] = time.monotonic() - start
             print(logfile, "cold login", timings[logfile], flush=True)
             send(b"root")
@@ -193,6 +212,10 @@ for logfile in boots:
                 expect(b"M1-PASS\r\n")
                 if logfile != "boot.log":
                     expect(b"SESSION-READY\r\n" if core else b"PERSISTENCE-PASS\r\n")
+                    if m52:
+                        expect(b"MOUSE-READY\r\n")
+                        cdp["resize_click"](vm.pid, hwnd, images)
+                        expect(b"MOUSE-PASS\r\n")
                     if browser_boot:
                         expect(b"BROWSER-READY\r\n")
                         # Continue draining serial diagnostics during the GPU and CDP checks.
@@ -211,10 +234,13 @@ for logfile in boots:
                             inspect_browser(path, gpu=not restore and not core)
                         except RuntimeError as exc:
                             failures.append(str(exc))
-                        if restore:
+                        if restore or m52:
                             expect(b"SHORTCUT-READY\r\n")
-                            with cdp["keyboard"](port) as press:
-                                press("alt", "f3")
+                            if m52:
+                                cdp["reopen"](vm.pid, hwnd)
+                            else:
+                                with cdp["keyboard"](port) as press:
+                                    press("alt", "f3")
                             expect(b"SHORTCUT-PASS\r\n")
                 elif not m2:
                     expect(b"login: ")
@@ -298,7 +324,13 @@ for logfile in boots:
 
 (images / "login-seconds.json").write_text(json.dumps(timings, indent=2))
 if failures:
-    sys.exit(f"M5.1 acceptance failed: {failures}")
+    sys.exit(f"Browser acceptance failed: {failures}")
+if m52:
+    cdp["verify_display"](path, hwnd)
+    result.update(passed=True, device=command[command.index("-device")+1],
+                  display="win32-vulkan", hwnd=hwnd, image=audit["sha256"])
+    (images / "gpu.json").write_text(json.dumps(result, indent=2))
+    sys.exit(0)
 if core:
     print("M5.1 core passed. Extended checks not run.")
     sys.exit(0)
