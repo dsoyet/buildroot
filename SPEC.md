@@ -249,6 +249,12 @@ M0 已完成的 GCC/glibc 交叉工具链是优先复用的资产。
 
 通过 Taskfile build、export、audit、test 指定 STAGE=m51 及 m51:run，产物仅在 dist/m51。沿用 README 固定的原生 WINQ-EMU 11.2.0 和 virglrenderer、WHPX、host CPU。记录 VM 配置，按第 6 节审计并核查特殊权限和 capabilities。记录下载量和耗时、host 依赖、完整与增量编译时间、内存和磁盘峰值、二进制和资源体积。与 M4 比较镜像实际占用、冷暖启动、空白页和并行 Zed 的进程树 RSS/PSS、GPU 进程内存、空闲 CPU、帧率和稳定性。另验证文件下载、网络事件、多窗口及多标签并发渲染、WebGL2 和 WebGPU 动态三角形像素读回与实际显示、浏览器重启后的资源释放。完整扩展验收要求全部功能、硬件证据、依赖审计及 M0–M4 回归通过。M4 仅要求无账号 ACP 初始化及持久化。
 
+### M5.2 原生 Vulkan 显示与 WebGPU Canvas
+
+复用 M5.1 客体，独立部署并校验 Core V2.7 native-min 与配套 renderer。Windows 宿主使用 WHPX、host CPU、单一 Win32 Vulkan 窗口（-display win32-vulkan），从启动至 Niri 保持同一窗口。核查构建配置、PE 导入和运行模块均无 SDL 依赖。保留 VirGL、Venus、默认 DMA-BUF、键鼠、缩放和正常关机。通过必要验收后作为新阶段默认配置，保留 M5.1 SDL 回退、镜像及用户盘，M5.2 使用独立数据盘。提供 task m52:build 和 task m52:run。
+
+用同一镜像对比旧版与新版，依据崩溃栈及资源导入证据修复动态 WebGPU Canvas。保留原生 Wayland、硬件加速、沙箱和 TLS 校验。以硬件 Adapter、计算读回、数秒内不同画面与宿主真实窗口对应像素为凭证，禁止用软件渲染、共享内存回退或逐帧 CPU 读回代替 DMA-BUF 呈现。验证 HTTPS、WebGL2、CDP、浏览器关闭再打开，冒烟检查 Niri、Zed 文件保存、Nushell Terminal 及 Codex ACP 初始化和认证界面。复用未受影响的有效证据，审计变更涉及的目标文件及依赖。长时负载、重复重启、全面回归及性能优化另行安排。
+
 ### M5 其他未授权功能
 
 - 原生 GPU Terminal，与 Nushell 配合。
@@ -304,4 +310,4 @@ M0 已完成的 GCC/glibc 交叉工具链是优先复用的资产。
 
 ## 8. 当前执行边界
 
-仅执行 M5.1 虚拟机阶段。保留现有 Buildroot、内核、Mesa 和兼容 SDK，不修改 Core、共享 QEMU 或其他项目。底层不兼容时先报告证据和最小方案。不得放宽依赖边界。
+仅执行 M5.2 虚拟机阶段。CS64 负责宿主构建与实屏验收，Linux 大型组件使用 7945HX 现有环境增量构建。必要上游修复使用独立分支或 Fork，记录来源，不覆盖 Core 交付包，不修改无关项目。不得放宽依赖边界。

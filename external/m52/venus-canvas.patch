@@ -1,0 +1,173 @@
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
+@@ -4,7 +4,9 @@
+ 
+ #include "gpu/command_buffer/service/shared_image/ozone_image_backing.h"
+ 
++#include <dawn/native/VulkanBackend.h>
+ #include <dawn/webgpu.h>
++#include "ui/gfx/linux/native_pixmap_dmabuf.h"
+ #include <unistd.h>
+ 
+ #include <memory>
+@@ -178,6 +180,37 @@
+     return nullptr;
+   }
+ 
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++  // A VirGL-owned GL texture has no Win32 external-memory handle for
++  // Venus. The reverse direction is supported. Allocate the swapchain
++  // pixmap on the actual Dawn adapter before any content or GL views exist.
++  if (usage().Has(SHARED_IMAGE_USAGE_WEBGPU_SWAP_CHAIN_TEXTURE) &&
++      !webgpu_swap_pixmap_ready_) {
++    if (!format().is_single_plane() || IsCleared() || reads_in_progress_ ||
++        is_write_in_progress_ || !per_context_cached_textures_holders_.empty()) {
++      return nullptr;
++    }
++    VkSubresourceLayout layout{};
++    base::ScopedFD fd(dawn::native::vulkan::AllocateLinearDmaBuf(
++        device.Get(), ToVkFormatSinglePlanar(format()),
++        {static_cast<uint32_t>(size().width()),
++         static_cast<uint32_t>(size().height())}, &layout));
++    if (!fd.is_valid() || !layout.rowPitch || layout.rowPitch > UINT32_MAX ||
++        !layout.size) {
++      LOG(ERROR) << "Cannot allocate a linear WebGPU swapchain DMA-BUF";
++      return nullptr;
++    }
++    gfx::NativePixmapHandle handle;
++    handle.modifier = gfx::NativePixmapHandle::kLinearModifier;
++    handle.planes.emplace_back(static_cast<uint32_t>(layout.rowPitch),
++                               layout.offset, layout.size, std::move(fd));
++    pixmap_ = base::MakeRefCounted<gfx::NativePixmapDmaBuf>(
++        size(), format(), std::move(handle));
++    webgpu_swap_pixmap_ready_ = true;
++  }
++#endif
++
+   return std::make_unique<DawnOzoneImageRepresentation>(
+       manager, this, tracker, device, webgpu_format, std::move(view_formats),
+       pixmap_);
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing.h
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing.h
+@@ -156,6 +156,7 @@
+   bool is_write_in_progress_ = false;
+   int write_streams_count_;
+ 
++  bool webgpu_swap_pixmap_ready_ = false;
+   scoped_refptr<gfx::NativePixmap> pixmap_;
+   // Per-context texture holders that are cached to reduce the number of
+   // allocations/deallocations of textures and their EGLImages. That's
+--- a/third_party/dawn/include/dawn/native/VulkanBackend.h
++++ b/third_party/dawn/include/dawn/native/VulkanBackend.h
+@@ -41,6 +41,13 @@
+ 
+ DAWN_NATIVE_EXPORT PFN_vkVoidFunction GetInstanceProcAddr(WGPUDevice device, const char* pName);
+ 
++#if defined(__linux__)
++// Allocate an exportable single-plane pixmap on this device's adapter.
++// The caller owns the DMA-BUF fd. A negative result signals allocation failure.
++DAWN_NATIVE_EXPORT int AllocateLinearDmaBuf(WGPUDevice device, VkFormat format,
++                                            VkExtent2D size, VkSubresourceLayout* layout);
++#endif
++
+ // Can be chained in WGPURequestAdapterOptions
+ struct DAWN_NATIVE_EXPORT RequestAdapterOptionsVulkanUUIDs : wgpu::ChainedStruct {
+     RequestAdapterOptionsVulkanUUIDs();
+--- a/third_party/dawn/src/dawn/native/vulkan/VulkanBackend.cpp
++++ b/third_party/dawn/src/dawn/native/vulkan/VulkanBackend.cpp
+@@ -38,6 +38,7 @@
+ // Must be after vulkan_platform
+ #include "dawn/native/VulkanBackend.h"
+ #include "src/dawn/native/vulkan/DeviceVk.h"
++#include "src/dawn/native/vulkan/ResourceMemoryAllocatorVk.h"
+ #include "src/dawn/native/vulkan/TextureVk.h"
+ 
+ namespace dawn::native::vulkan {
+@@ -66,6 +67,86 @@
+ }
+ 
+ #if DAWN_PLATFORM_IS(LINUX)
++int AllocateLinearDmaBuf(WGPUDevice device, VkFormat format,
++                         VkExtent2D size, VkSubresourceLayout* layout) {
++    Device* backend = ToBackend(FromAPI(device));
++    auto guard = backend->GetGuard();
++    const auto& fn = backend->fn;
++    if (backend->IsLost() || !fn.GetMemoryFdKHR) {
++        return -1;
++    }
++
++    constexpr auto handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++    constexpr uint64_t linear = 0;  // DRM_FORMAT_MOD_LINEAR
++    VkImageDrmFormatModifierListCreateInfoEXT list = {
++        .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT,
++        .drmFormatModifierCount = 1,
++        .pDrmFormatModifiers = &linear,
++    };
++    VkExternalMemoryImageCreateInfo external = {
++        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
++        .pNext = &list,
++        .handleTypes = handleType,
++    };
++    VkImageCreateInfo info = {
++        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
++        .pNext = &external,
++        .imageType = VK_IMAGE_TYPE_2D,
++        .format = format,
++        .extent = {size.width, size.height, 1},
++        .mipLevels = 1,
++        .arrayLayers = 1,
++        .samples = VK_SAMPLE_COUNT_1_BIT,
++        .tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
++        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
++                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++    };
++    VkDevice vk = backend->GetVkDevice();
++    VkImage image;
++    if (fn.CreateImage(vk, &info, nullptr, &*image) != VK_SUCCESS) {
++        return -1;
++    }
++
++    VkMemoryRequirements req;
++    fn.GetImageMemoryRequirements(vk, image, &req);
++    auto index = backend->GetResourceMemoryAllocator()->FindBestTypeIndex(req,
++                                                                         MemoryKind::DeviceLocal);
++    VkExportMemoryAllocateInfo exportInfo = {
++        .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
++        .handleTypes = handleType,
++    };
++    VkMemoryAllocateInfo allocation = {
++        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++        .pNext = &exportInfo,
++        .allocationSize = req.size,
++        .memoryTypeIndex = index.value_or(0),
++    };
++    VkDeviceMemory memory;
++    if (!index || fn.AllocateMemory(vk, &allocation, nullptr, &*memory) != VK_SUCCESS) {
++        fn.DestroyImage(vk, image, nullptr);
++        return -1;
++    }
++
++    int fd = -1;
++    if (fn.BindImageMemory(vk, image, memory, 0) == VK_SUCCESS) {
++        VkImageSubresource sub = {.aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT};
++        fn.GetImageSubresourceLayout(vk, image, &sub, layout);
++        VkMemoryGetFdInfoKHR getFd = {
++            .sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
++            .memory = memory,
++            .handleType = handleType,
++        };
++        if (fn.GetMemoryFdKHR(vk, &getFd, &fd) != VK_SUCCESS) {
++            fd = -1;
++        }
++    }
++    // The exported fd retains the allocation. Dawn imports it via the
++    // regular SharedTextureMemory path with the driver's exact plane layout.
++    fn.DestroyImage(vk, image, nullptr);
++    fn.FreeMemory(vk, memory, nullptr);
++    return fd;
++}
++
+ ExternalImageDescriptorOpaqueFD::ExternalImageDescriptorOpaqueFD()
+     : ExternalImageDescriptorFD(ExternalImageType::OpaqueFD) {}
+ 

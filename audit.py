@@ -8,17 +8,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-if len(sys.argv) != 2 or sys.argv[1] not in {"m0", "m1", "m2", "m22", "m3", "m4", "m51"}:
+if len(sys.argv) != 2 or sys.argv[1] not in {"m0", "m1", "m2", "m22", "m3", "m4", "m51", "m52"}:
     sys.exit("Unsupported image stage. Refusing to audit a different image.")
 
-m51 = sys.argv[1] == "m51"
+m52 = sys.argv[1] == "m52"
+m51 = m52 or sys.argv[1] == "m51"
 m4 = m51 or sys.argv[1] == "m4"
 editor = m4 or sys.argv[1:] == ["m3"]
 desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
 m0 = sys.argv[1:] == ["m0"]
-out = Path("output" if m0 else sys.argv[1] if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
-images = (Path("m3").resolve() if editor and not m4 else out) / "images"
+out = Path("output" if m0 else "m51" if m51 else sys.argv[1] if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
+images = (Path("m52").resolve() if m52 else Path("m3").resolve() if editor and not m4 else out) / "images"
 image = images / "rootfs.ext2"
 packages = json.loads((images / "packages.json").read_text())
 target = {k: v.get("version") for k, v in packages.items() if v["type"] == "target"}
