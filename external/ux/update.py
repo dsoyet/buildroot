@@ -115,7 +115,8 @@ nu -n -c 'if (sys disks | where mount == / | first | get free) < 2gb { error mak
         subprocess.run([*ssh, "systemd-inhibit --what=sleep:shutdown --mode=block --why=Deployment sh -se"],
                        input=script.encode(), check=True)
         wifi = ("usr/bin/wpa_supplicant", "usr/lib/systemd/system/wifi.service.d/50-panel.conf")
-        if any(changes[p] != prior.get(p) for p in wifi):
+        if (any(changes[p] != prior.get(p) for p in wifi) or
+                subprocess.run([*ssh, "test -S /run/wpa_supplicant/wlan0"]).returncode):
             reconnect(folder)
         run("""systemd-run -q --wait --pipe --collect --uid=desktop \\
     -E NIRI_SOCKET=$(echo /run/user/1000/niri*.sock) niri msg action load-config-file

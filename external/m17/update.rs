@@ -23,6 +23,7 @@ unsafe extern "C" {
     // x86_64 glibc statvfs starts with bsize, frsize, blocks, bfree, bavail.
     fn statvfs(path: *const c_char, stat: *mut u64) -> i32;
     fn getxattr(path: *const c_char, name: *const c_char, value: *mut u8, size: usize) -> isize;
+    fn listxattr(path: *const c_char, list: *mut u8, size: usize) -> isize;
 }
 
 fn sha(data: &[u8]) -> String {
@@ -264,10 +265,25 @@ fn live(name: &str, entry: &Entry, save: bool) -> Result {
                 0,
             )
         };
-        check(
-            rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(61),
-            "Unexpected capabilities",
-        )?;
+        let error = std::io::Error::last_os_error();
+        check(rc == -1, &format!("File capabilities on {name}"))?;
+        match error.raw_os_error() {
+            Some(61) => (), // ENODATA
+            Some(95) if meta.dev() == fs::metadata("/")?.dev() => {
+                // M10's ext4 omits CONFIG_EXT4_FS_SECURITY. Check the visible
+                // attribute names too, and retain the full host archive audit.
+                let mut keys = [0u8; 4096];
+                let n = unsafe { listxattr(cpath.as_ptr(), keys.as_mut_ptr(), keys.len()) };
+                check(
+                    n >= 0
+                        && !keys[..n as usize]
+                            .split(|b| *b == 0)
+                            .any(|key| key == b"security.capability"),
+                    name,
+                )?;
+            }
+            _ => return Err(format!("Cannot inspect {name}: {error}").into()),
+        }
     }
     let bytes = checked(&path, &entry.value)?;
     if save {
