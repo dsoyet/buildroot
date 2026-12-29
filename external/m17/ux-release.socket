@@ -1,0 +1,9 @@
+[Unit]
+Description=Local UX release requests
+
+[Socket]
+ListenStream=/run/ux-release.sock
+SocketUser=desktop
+SocketMode=0600
+Accept=yes
+MaxConnections=1

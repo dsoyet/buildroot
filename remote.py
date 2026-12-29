@@ -36,6 +36,24 @@ def inside(script):
     return shlex.join([*CONTAINER, script])
 
 
+def worker(writable, *, unit=None):
+    """One unprivileged transient service. Only its output tree is writable."""
+    path = HOME + "/" + writable
+    service = ["systemd-run", "-q", "--expand-environment=no", "--collect",
+               "-p", "RootDirectory=" + ROOT, "-p", "WorkingDirectory=" + HOME,
+               "-p", "MountAPIVFS=yes", "-p", "PrivateDevices=yes", "-p", "PrivateTmp=yes",
+               "-p", "NoNewPrivileges=yes", "-p", "ProtectSystem=strict",
+               "-p", "ReadWritePaths=+" + path, "-p", "MemoryMax=48G", "-p", "CPUWeight=70",
+               "--setenv=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+               "--setenv=HOME=" + HOME, "--setenv=USER=brhello", "--setenv=LOGNAME=brhello"]
+    if unit:
+        service += ["--unit=" + unit, "-p", "KillSignal=SIGINT", "-p", "TimeoutStopSec=120"]
+    else:
+        service += ["--pipe", "--wait"]
+    return [*service, "/usr/bin/setpriv", "--reuid=1000", "--regid=1000",
+            "--clear-groups", "--no-new-privs", "/bin/bash", "-ec"]
+
+
 def hello(script):
     # Use the same Debian root and SDK during a concurrent Ninja build, with
     # only private temporary storage writable and no network in the service.

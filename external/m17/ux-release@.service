@@ -1,0 +1,13 @@
+[Unit]
+Description=Confirm a UX release on the physical console
+Conflicts=getty@tty2.service
+
+[Service]
+ExecStart=/usr/bin/os confirm
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0
