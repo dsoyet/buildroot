@@ -76,7 +76,10 @@ def gpu_sample(pid):
 grep -E '^(Uid|Seccomp|NoNewPrivs):' status
 grep -E '/(libva(-drm)?|libigdgmm|iHD_drv_video|libwayland-client|libgallium)[.-]' maps
 grep -HE '^(drm-client-id|drm-cycles-vcs|size|exp_name|ino):' fdinfo/* 2>/dev/null
-cat /proc/asound/card0/pcm2p/sub0/status
+for child in $(cat /sys/fs/cgroup/system.slice/m11-browser.service/cgroup.procs); do
+    ls -l /proc/$child/fd 2>/dev/null | grep /dev/snd/pcmC0D2p
+done
+cat /sys/bus/soundwire/devices/*:3556:*/power/runtime_status
 """).decode()
     clients = {}
     buffers = {}
@@ -91,7 +94,7 @@ cat /proc/asound/card0/pcm2p/sub0/status
     libraries = sorted(set(re.findall(r" /usr/lib/(\S+)", text)))
     require(all(re.search(rf"^{key}:\s+{value}\b", text, re.M)
                 for key, value in (("Uid", 1000), ("Seccomp", 2), ("NoNewPrivs", 1))), text[:120])
-    return dict(vcs=clients, dmabufs=buffers, libraries=libraries, alsa="RUNNING" in text)
+    return dict(vcs=clients, dmabufs=buffers, libraries=libraries, alsa="/dev/snd/pcmC0D2p" in text and text.splitlines().count("active") == 4)
 
 
 def frame(c, name):

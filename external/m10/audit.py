@@ -10,16 +10,18 @@ import sys
 from process import FORBIDDEN, SOFTWARE
 
 root = Path(sys.argv[1])
+ux = sys.argv[2:] == ["--ux"]
 base = json.loads((root.parents[2] / "m8/images/audit.json").read_text())
 if base["errors"] or base["sha256"] != "ca59074c040f5a20f2f670c0b924c0e314021991cb14a74ff87a6e9d7181734a":
     sys.exit("Unverified M8 baseline")
 elf, firmware, privileged, units, errors = {}, {}, {}, [], []
 search, references, digests = {}, {}, {}
 extra = re.compile(r"^(lib)?(bluez|bluetooth|pulse(audio)?|wireplumber|networkmanager|gcc|bash|cargo|rustc|make|vulkan_virtio)([.-]|$)", re.I)
+desktop = re.compile(r"^(lib)?(va-x11|va-wayland|gst\w*|upower|tlp|power-profiles-daemon)([.-]|$)", re.I)
 
 
 def forbidden(name):
-    return FORBIDDEN.match(name) or SOFTWARE.match(name) or extra.match(name)
+    return FORBIDDEN.match(name) or SOFTWARE.match(name) or extra.match(name) or (ux and desktop.match(name))
 
 
 for path in root.rglob("*"):
@@ -38,7 +40,8 @@ for path in root.rglob("*"):
     if "security.capability" in os.listxattr(path):
         errors.append(name)
     data = path.read_bytes()
-    if name in base["pinned_binaries"] or name in {"/usr/bin/audio", "/usr/bin/brightness", "/usr/bin/zed"}:
+    if name in base["pinned_binaries"] or name in {"/usr/bin/audio", "/usr/bin/brightness", "/usr/bin/zed",
+                                                  "/usr/bin/power", "/usr/bin/terminal", "/usr/bin/files"}:
         digests[name] = hashlib.sha256(data).hexdigest()
     if path.name in {"wpa_supplicant.conf", "operator.pub", "authorized_keys", "auth.json"} or re.search(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32}", data):
         errors.append(name)
@@ -113,8 +116,22 @@ if "libasound.so.2" not in elf["/usr/lib/chromium/chrome"]:
 for name in ("usr/lib/libvulkan_intel.so", "usr/bin/sshd", "usr/bin/wpa_supplicant", "usr/bin/zed", "usr/bin/audio"):
     if "/" + name not in elf:
         errors.append(name)
+target = {**base["target"], "libnl": "3.12.0", "wpa_supplicant": "2.12"}
+if ux:
+    import tomllib
+    target.update({"libva": "2.24.1", "intel-gmmlib": "22.10.2", "intel-media-driver": "26.4.3",
+                   "power": "M12", "terminal": "M13"})
+    packages = tomllib.loads((root.parents[2] / "m13/src/Cargo.lock").read_text())["package"]
+    target.update({pkg["name"]: pkg["version"] for pkg in packages
+                   if pkg["name"] in ("wgpu", "winit", "ab_glyph", "alacritty_terminal", "smithay-clipboard")})
+    for name in ("power", "terminal", "files", "iHD_drv_video.so", "libva.so.2", "libva-drm.so.2", "libigdgmm.so.12"):
+        if not any(Path(p).name == name or Path(p).name.startswith(name + ".") for p in elf):
+            errors.append(name)
+    busybox = (root / "usr/bin/busybox").stat()
+    if busybox.st_uid or busybox.st_gid or busybox.st_mode & 0o7777 != 0o755:
+        errors.append("BusyBox permissions")
 if errors:
     sys.exit(str(errors[:20]))
-print(json.dumps(dict(base=base["sha256"], target={**base["target"], "libnl": "3.12.0", "wpa_supplicant": "2.12"},
+print(json.dumps(dict(base=base["sha256"], target=target,
                       firmware=firmware, elf=elf, software_references=references, sha256=digests,
                       privileged=privileged, enabled=sorted(units)), indent=2))

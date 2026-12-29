@@ -242,3 +242,36 @@ tasks:
   m10:test:
     cmds:
       - uv run --no-project python m10.py test
+  m11:build:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m11 build
+  m11:test:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m11 test
+  m12:build:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m12 build
+  m12:test:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m12 test
+  m13:build:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m13 build
+  m13:test:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py m13 test
+  ux:build:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py ux build
+  ux:test:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py ux test
+  ux:package:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py ux package
+  ux:update:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py ux update
+  ux:live-update:
+    cmds:
+      - uv run --no-project --python 3.15 python ux.py ux live-update

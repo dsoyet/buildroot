@@ -8,14 +8,13 @@ SSH = ["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8", "-oStrictHostKeyChe
 # TemporaryFileSystem hides the real policy files only in this transient unit.
 MODES = r"""
 set -eu
+set -- /sys/devices/system/cpu/cpufreq/policy*
+test "$#" = 8
 verify() {
-    n=0
     for p in /sys/devices/system/cpu/cpufreq/policy*; do
         test "$(cat "$p/scaling_governor")" = "$2"
         test "$(cat "$p/energy_performance_preference")" = "$3"
-        n=$((n + 1))
     done
-    test "$n" = 8
     power status | grep "^Mode: $1 "
 }
 power performance
@@ -38,17 +37,15 @@ test ! -w brightness
 test ! -w /var/lib/power
 test ! -w /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference
 old=$(cat brightness)
-max=$(cat max_brightness)
+test "$old" = ORIGINAL_RAW
 reset() {
     busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self \
         org.freedesktop.login1.Session SetBrightness ssu backlight intel_backlight "$old"
     test "$(cat brightness)" = "$old"
 }
 trap reset EXIT
-percent=$(((old * 100 + max / 2) / max))
-if test "$percent" -gt 5; then percent=$((percent - 5)); else percent=$((percent + 5)); fi
-target=$(((percent * max + 50) / 100))
-power brightness "$percent"
+target=TARGET_RAW
+power brightness TARGET_PERCENT
 test "$(cat brightness)" = "$target"
 reset
 power brightness restore
@@ -109,6 +106,18 @@ desktop -p RuntimeDirectory=m12-brightness -p RuntimeDirectoryMode=0700 \
     -E NIRI_SOCKET=$(echo /run/user/1000/niri*.sock) /bin/sh -ec WAIT_SCRIPT
 """
 
+
+def build_script(old, maximum):
+    # The target's minimal BusyBox ash has no arithmetic expansion.
+    current = (old * 100 + maximum // 2) // maximum
+    percent = current - 5 if current > 5 else current + 5
+    target = max(1, (percent * maximum + 50) // 100)
+    wait = (WAIT.replace("ORIGINAL_RAW", str(old)).replace("TARGET_RAW", str(target))
+            .replace("TARGET_PERCENT", str(percent)))
+    return CHECK.replace("MODES_SCRIPT", shlex.quote(MODES)).replace("WAIT_SCRIPT", shlex.quote(wait))
+
+
 if __name__ == "__main__":
-    script = CHECK.replace("MODES_SCRIPT", shlex.quote(MODES)).replace("WAIT_SCRIPT", shlex.quote(WAIT))
-    subprocess.run([*SSH, script], check=True)
+    panel = "/sys/class/backlight/intel_backlight"
+    values = subprocess.check_output([*SSH, f"cat {panel}/brightness {panel}/max_brightness"])
+    subprocess.run([*SSH, build_script(*map(int, values.split()))], check=True)

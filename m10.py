@@ -83,30 +83,30 @@ def export():
     verify()
 
 
-def verify():
+def verify(directory=DIST, extra=()):
     hashes = {}
-    for line in (DIST / "SHA256SUMS").read_text().splitlines():
+    for line in (directory / "SHA256SUMS").read_text().splitlines():
         digest, name = line.split()
         hashes[name] = digest
-    if set(hashes) != {"buildroot.efi", "root.tar.zst", "audit.json", "kernel.config"}:
+    if set(hashes) != {"buildroot.efi", "root.tar.zst", "audit.json", "kernel.config", *extra}:
         raise ValueError("Unexpected export")
     for name, digest in hashes.items():
-        with (DIST / name).open("rb") as f:
+        with (directory / name).open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                 raise ValueError(name)
         print(name, digest)
 
 
-def install(mode):
-    verify()
+def install(mode, directory=DIST, extra=()):
+    verify(directory, extra)
     tmp = live("mktemp -d /tmp/m10.XXXXXXXX").decode().strip()
     if not tmp.startswith("/tmp/m10.") or not tmp[9:].isalnum():
         raise ValueError(tmp)
     files = {name: SRC / name for name in ("install.sh", "probe.sh", "network-install.sh")}
     files["operator.pub"] = Path("../bestnix/hosts/operator.pub")
     subprocess.run([*LIVE, f"cd {tmp} && tar -xf -"], input=archive(files), check=True)
-    for name in ("SHA256SUMS", "buildroot.efi", "root.tar.zst", "audit.json", "kernel.config"):
-        with (DIST / name).open("rb") as f:
+    for name in ("SHA256SUMS", "buildroot.efi", "root.tar.zst", "audit.json", "kernel.config", *extra):
+        with (directory / name).open("rb") as f:
             subprocess.run([*LIVE, f"cat > {tmp}/{name}"], stdin=f, check=True)
     subprocess.run([*LIVE, f"cd {tmp} && bash install.sh {mode}"], check=True)
     key = live(f"cat {tmp}/host.pub")

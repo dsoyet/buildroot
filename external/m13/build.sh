@@ -9,6 +9,12 @@ target=x86_64-unknown-linux-gnu
 
 # Share the M7 Wayland-only HAL recipe, without writing to its build tree.
 cd m13
+# These are the M7 inputs from the retained baseline, before the Ctrl+T patch.
+m7=$(cd ../m7/src && sha256sum Cargo.lock Cargo.toml main.rs ops.rs parent.rs portal.rs view.rs vulkan.patch | sha256sum)
+if [[ ${m7%% *} != 988a68cb318d1d9cc6d6df61157fb33f8b9839a75d6ad40bf7de794cc4192f0a ]]; then
+    echo "M7 source digest mismatch" >&2
+    exit 1
+fi
 echo 'a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff  ../m7/hal.crate' | sha256sum -c -
 if ! cmp -s ../m7/src/vulkan.patch hal/applied.patch; then
     mkdir -p hal
@@ -18,7 +24,7 @@ if ! cmp -s ../m7/src/vulkan.patch hal/applied.patch; then
 fi
 
 mkdir -p files
-cp ../m7/src/{Cargo.toml,Cargo.lock,*.rs} files/
+cp ../m7/src/{Cargo.toml,Cargo.lock,main.rs,ops.rs,parent.rs,portal.rs,view.rs} files/
 patch --fuzz=0 -d files -p1 < src/files.patch
 for app in files src; do
     manifest="$app/Cargo.toml"

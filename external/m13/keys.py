@@ -32,7 +32,7 @@ def start():
     keyboard = subprocess.Popen([*ssh, """set -e
 cd /run/ux-keys
 chmod 700 keyboard
-if ! test -e /dev/uinput; then insmod ./uinput.ko; touch loaded; sleep 0.2; fi
+if ! test -e /dev/uinput; then insmod ./uinput.ko; touch loaded; sleep 1; fi
 exec ./keyboard"""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 

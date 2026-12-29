@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-out = Path("dist/m10")
+out = Path(os.getenv("UX_TEST_OUT", "dist/m10"))
 base = Path("external/m51")
 sys.path.insert(0, str(Path.cwd()))
 triangle = runpy.run_path(str(base / "graphics.py"))["triangle"]
