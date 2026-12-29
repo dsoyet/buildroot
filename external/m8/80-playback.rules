@@ -1,0 +1,2 @@
+SUBSYSTEM=="sound", KERNEL=="controlC0|pcmC0D0p", OWNER="desktop", MODE="0600"
+SUBSYSTEM=="sound", KERNEL=="controlC0", ENV{SYSTEMD_WANTS}+="playback-init.service"
