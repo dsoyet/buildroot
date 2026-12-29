@@ -1,0 +1,40 @@
+--- a/media/midi/BUILD.gn
++++ b/media/midi/BUILD.gn
+@@ -20,12 +20,6 @@
+
+ # Common configuration for targets in the media/midi directory.
+ config("midi_config") {
+-  if (use_alsa && use_udev) {
+-    defines = [
+-      "USE_ALSA",
+-      "USE_UDEV",
+-    ]
+-  }
+
+   visibility = [ ":*" ]
+ }
+@@ -159,14 +153,6 @@
+     }
+   }
+
+-  if (use_alsa && use_udev) {
+-    deps += [ "//crypto" ]
+-    libs += [ "asound" ]
+-    sources += [
+-      "midi_manager_alsa.cc",
+-      "midi_manager_alsa.h",
+-    ]
+-  }
+
+   if (use_udev) {
+     deps += [ "//device/udev_linux" ]
+@@ -212,9 +198,6 @@
+     frameworks = [ "CoreMIDI.framework" ]
+   }
+
+-  if (use_alsa && use_udev) {
+-    sources += [ "midi_manager_alsa_unittest.cc" ]
+-  }
+
+   fuzztests = [
+     "UmpMessageUtilFuzzTest.DispatchMidiFromUmpWordsDoesNotCrash",
