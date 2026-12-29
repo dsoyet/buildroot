@@ -44,19 +44,31 @@ static bool inhibited(void) {
     return active;
 }
 
+static void idle_hint(int idle) {
+    // Only the Niri session owns this hint. IdleAction is opt-in in logind.
+    sd_bus_call_method(bus, LOGIN, PATH "/session/self", LOGIN ".Session",
+                       "SetIdleHint", NULL, NULL, "b", idle);
+}
+
 static void idled(void *data, struct ext_idle_notification_v1 *notification) {
     (void)data;
     (void)notification;
     blocked = inhibited();
-    if (!blocked)
+    if (!blocked) {
         blanked = system("/usr/bin/niri msg action power-off-monitors") == 0;
+        if (blanked)
+            idle_hint(true);
+    }
 }
 
 static void resumed(void *data, struct ext_idle_notification_v1 *notification) {
     (void)data;
     (void)notification;
-    if (blanked && system("/usr/bin/niri msg action power-on-monitors") == 0)
-        blanked = false;
+    if (blanked) {
+        idle_hint(false);
+        if (system("/usr/bin/niri msg action power-on-monitors") == 0)
+            blanked = false;
+    }
 }
 
 static void reset(void) {
@@ -119,6 +131,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     blocked = inhibited();
+    idle_hint(false);
     reset();
     return sd_event_loop(event) != 0;
 }

@@ -377,6 +377,11 @@ fn serve(socket: &mut UnixStream) -> Result<Wireless> {
         ),
         Reboot => ("/usr/bin/systemctl", &["--check-inhibitors=yes", "reboot"]),
     };
+    // The one-shot service starts with 0077 to protect wireless data. The
+    // existing power CLI publishes the configured policy for desktop readers.
+    if program == "/usr/bin/power" && args != ["suspend"] {
+        unsafe { libc::umask(0o022) };
+    }
     let result = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

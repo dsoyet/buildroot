@@ -123,7 +123,10 @@ nu -n -c 'if (sys disks | where mount == / | first | get free) < 2gb { error mak
 for app in panel power-idle; do
     found=no
     for process in /proc/[0-9]*; do
-        if test "$(readlink "$process/exe")" = "/usr/bin/$app"; then found=yes; break; fi
+        case "$(readlink "$process/exe")" in
+            "/usr/bin/$app") found=yes ;;
+            "/usr/bin/$app (deleted)") kill "${process##*/}" ;;
+        esac
     done
     if test "$found" = no; then
         systemd-run -q --wait --pipe --collect --uid=desktop \\
