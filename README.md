@@ -97,3 +97,68 @@ M4 无账号验收已到达真实的 Codex ACP 认证提示。查看 `dist/m4/re
 Buildroot 默认给 BusyBox 4755。M0 有 applet 降权，M1、M2.1、M2.2 的精简配置关闭了该机制，M2.3、M3 继承 M2.2。M4 早期复现提权，之后曾单独覆盖。现在 external.mk 统一声明 root:root 0755，串口 getty 以 root 启动 login。镜像审计直接读取 ext 文件 inode，拒绝文件 capabilities 和未授权的特殊权限。仅允许受 dbus 组限制的系统总线激活助手 4750。日志目录的组继承不授予进程特权。M1 串口普通账号仅在测试快照创建。
 
 M4 仍未配置用户 D-Bus 或密钥环，内置模型提供方可能报告未配置；不影响本地外部 ACP 进入认证页。账号相关验收见 TODO.md。
+
+### 7945HX 远程构建（M5.1）
+
+在 CS64 执行以下命令。SSH 默认使用 `root@192.168.1.3`，可通过环境变量 `BR_REMOTE` 指定其他已准备好的节点或 SSH 别名。沿用 Windows OpenSSH 的认证及主机校验。先执行 `task winq` 校验本仓库固定的 WINQ。
+
+```powershell
+task remote:doctor
+task remote:build STAGE=m51
+task remote:status
+task remote:export STAGE=m51
+task remote:test STAGE=m51
+```
+
+- `remote:build` 先执行增量同步，再启动独立的 systemd 临时服务 `buildroot-m51`，SSH 退出后继续。服务在 Debian 容器内以 UID/GID 1000 执行构建和镜像审计。按可用内存及空闲 CPU 计算 Ninja 并行度，单独限制服务内存，不调整宿主全局参数。
+- `remote:status` 查询服务、内存、CPU、磁盘、构建结果及最新日志。`remote:stop` 发送 SIGINT，保留中间文件。再次运行 `remote:build` 会复核固定输入并先做 Ninja dry-run。构建失败时检查容器工作目录中的 `m51/remote.log`、`m51/compile.log`、`m51/plan.log` 和 `m51.log`。`remote:sync` 单独同步项目，构建期间拒绝同步。远端 external 是项目托管副本，勿在其中保留私有改动。
+- `remote:export` 校验镜像和报告 SHA-256 后更新 `dist/m51`，不触碰交互用户盘。`remote:test` 包含导出，在 CS64 验收，只有固定的 hello.c 编译通过远端 SDK 完成。`remote:all` 串联启动、等待、导出及验收。断开后可通过 status 查询，再单独执行 test。原 smolvm 入口仍可用。
+- 节点为 NixOS 27.05、Ryzen 9 7945HX、16 核 32 线程、约 93 GiB 内存，无 Swap。复用 systemd-nspawn，根目录 `/var/lib/machines/br-m51` 位于 ext4。节点需要 SSH、systemd-nspawn、systemd-run 和标准 Linux 工具，无须修改 NixOS 声明式配置。
+- 首次准备节点时，使用独立的 Debian 13.8 根目录，提供原 smolvm 的 host 软件包、rsync、setpriv、Python 3.13 和 GCC 14，创建 brhello 用户及同名组（1000）。本次从原容器复制系统程序、动态链接器、必要的系统配置和包版本清单，未复制登录密钥、用户主目录或 SSH 配置。迁移时用 POSIX tar 保留软链接、硬链接、权限和纳秒时间戳，工作目录保持 `/storage/brhello`。复用 Buildroot 2026.11、m0-sdk、m2-sdk、m22/host、niri-src、smithay、m3/rust、m4 的 Zed/ACP 文件及 pkgconf、dl（包括 br-cargo-home）、ccache 和 m51 构建树。临时分块及归档逐个校验 SHA-256。Chromium 从已校验归档解包并恢复 out、构建版本标记和 .unpacked。保留原 smolvm 作为独立构建环境。
+- 迁移前已完成 33,020 / 57,311 个步骤。首次远端 dry-run 剩 24,291，完成 2,575 步后暂停并使用正式入口恢复，剩 21,716。以上为增量任务数，不代表全量构建耗时或时间百分比。
+
+### M5.1 原生 Wayland Chromium（核心验收通过，扩展验收未通过）
+
+默认 `task remote:test STAGE=m51` 导出经 SHA-256 校验的镜像并运行单次启动核心检查。独立扩展测试使用 `task m51:extended`。本轮按收窄后的范围复核同一镜像的已有 VM 记录，未重复执行。新拆分的单次启动入口已做语法检查，未另行端到端运行。
+
+迁移约 12 分 45 秒，传输与编译有重叠。比较 Ninja 日志，迁移前 27,325 个目标文件的路径和时间戳均保留。7945HX 上首次 24 并发服务运行 8 分 52 秒，恢复后 23 并发 Ninja 运行 93 分 5 秒，含镜像生成的第二段为 94 分 29 秒。第二段服务内存峰值 24.9 GiB。未测量从零构建总耗时。初次审计发现 GPU 和音频服务预加载 XCB、GLX、ALSA、PulseAudio。由 sandbox-preloads.patch 移除可选调用，另清理 libnspr 的开发脚本 compile-et.pl。该次 Ninja 增量耗时 9.4 秒。
+
+| CS64 诊断组合 | 实测结果 |
+| --- | --- |
+| 仅 sandbox-preloads.patch | ANGLE OpenGL、GaneshGL、VirGL 的 WebGL2 通过。Dawn 枚举两块 Venus 设备，但 requestAdapter 返回空。两块设备均支持 SYNC_FD，不支持 OPAQUE_FD。 |
+| 再加 wayland-webgpu.patch | 仅在纯 Wayland 上使用原生 pixmap、DMA-BUF 与同步文件。NVIDIA Lovelace 离屏黄色中心、蓝色背景读回正确，4,096 项计算全部匹配。动态 Canvas 导致 GPU 进程退出，随后 SharedImage 邮箱丢失。默认 GPU 沙箱因进程已多线程而初始化失败。 |
+| 再加 virtio-sandbox.patch | 提前启动 GPU 沙箱，预加载原生 EGL/GLES，限定 DRM 和 Venus 路径。禁止以自动降级后的软件合成作为通过依据。 |
+
+第三组是交付镜像。CS64 使用 WINQ-EMU 11.2、WHPX、host CPU、4 vCPU、8 GiB、1280×800、SDL 和默认 DMA-BUF。rootfs SHA-256 为 `ec159fad54c378b373d97bb41f304fcd83bad922e432e06f9a67246a4159a20b`，实际占用 1455.13 MiB，较 M4 增加 775.27 MiB。浏览器目录共 776,776,935 字节。原始证据在 `dist/m51/venus/`，按核心范围复核的结果为 `dist/m51/result.json` 和 `dist/m51/core-processes.json`。
+
+- Niri 下 Chromium 159.0.8154.112 原生 Wayland 窗口约 988 ms 可见（含轮询）。通过独立 CDP pipe 控制目标创建、导航、JS、输入、截图和退出。example.com HTTPS 200，拒绝无效证书。沿用已通过的 M0–M4 冒烟结果。
+- WebGL2 用 ANGLE/VirGL 绘制，中心红色、背景蓝色，宿主 NVIDIA RTX 4080 Laptop GPU 有活动，SDL 采到 8 个不同位置。Dawn/Venus 取得非回退 Lovelace 设备，离屏绘制读回黄色中心、蓝色背景，计算 4096 项逐项比对通过。
+- 静态审计覆盖 230 个 ELF，实测进程未发现禁用库。Chromium、Niri 和 Zed 使用 UID 1000。GPU 与 Renderer 均启用 seccomp-BPF 和 NoNewPrivs。仅允许 pam_systemd.c 本地座席赋予 Niri 的 CAP_WAKE_ALARM 及 sandbox_linux.cc 中独立用户与 PID 命名空间 zygote 创建子命名空间所需的 CAP_SYS_ADMIN。网络服务采用上游 sandbox/policy/features.cc 默认值，未启用独立 seccomp。采样间短命进程和未执行的动态加载路径未验证。
+- **已知故障**：离屏读回完成后，扩展 WebGPU Canvas 在 DawnOzoneImageRepresentation::BeginAccess → DmaBufImporter::GatherMemoryRequirements 路径触发 SIGABRT，GPU PID 544 被 1358 替代。原始 graphics.json 和 cdp.json 的失败状态保留。下一步区分 vkGetMemoryFdPropertiesKHR 和 vkGetImageMemoryRequirements，保留默认 DMA-BUF 复现。未验证并发、恢复、泄漏和长时间稳定性。
+
+M4 验收完成后使用独立的 `/storage/brhello/m51` 和 `dist/m51/`。沿用 M4 的 SDK、Zed、ACP 缓存及 M4 host pkgconf。smolvm 使用 340 GiB 持久盘，初次编译先后使用 8 和 12 vCPU、32 GiB 内存。不要清理 `dist/m4/home.ext4`。交互启动使用独立的 `dist/m51/home.ext4`，首次从空白 2 GiB 模板创建，不迁移 M4 个人数据。Alt+F3 启动 Chromium，保留 Zed 自启动、Alt+F2 和 Super+Z。
+
+```powershell
+task m51:prepare
+task build STAGE=m51
+task audit STAGE=m51
+task export STAGE=m51
+task test STAGE=m51
+task m51:run
+```
+
+[Linux Stable 159.0.8154.112](https://chromium.googlesource.com/chromium/src/+/320e043c27115e490236803d38a3bac84239eff5) 的[官方归档](https://storage.googleapis.com/chromium-browser-official/chromium-159.0.8154.112.tar.xz)及 DEPS、GN 校验值见 [prepare.sh](external/m51/prepare.sh)。归档 4,785,215,712 字节，分段下载与 SHA-256 校验约 413 秒，不含此前中断的下载。完整归档固定第三方源码和 Linux 构建工具，包括 ANGLE a7c66904、Dawn 0538bada、Skia 9512aca3、V8 ac27cdef、Clang 24 c3223914、Rust 1.101.0-nightly 41b321963、Ninja 1.12.1。GN 单独固定在 4df39f48。上游归档中 cr_build_revision 仅含换行，脚本依据独立官方 Clang 包中 bin/clang 的 SHA-256 核对后补齐。保留 GN 版本与未使用参数检查。Chromium 使用归档内 Bullseye sysroot，Buildroot 继续用 GCC 15.3.0、glibc 2.44 SDK。
+
+[GN 参数](external/m51/args.gn)及已解析的依赖边界如下。
+
+| 功能 | 源码入口与配置 |
+| --- | --- |
+| 窗口与剪贴板 | build/config/ozone.gni 禁用自动平台、X11 和 Headless，指定 Wayland。ui/ozone/platform/wayland 中的 GTK primary selection 和 KWin 名称为 Wayland 协议，需结合最终链接审计。 |
+| 主题与事件循环 | ui/linux/linux_ui_factory.cc 提供 fallback。关闭 GTK、Qt5/6、GLib、GIO、PangoCairo，ATK 随 GLib 关闭。保留内置 Fontconfig、FreeType 和 HarfBuzz。 |
+| WebRTC | third_party/webrtc/webrtc.gni 继承关闭的 X11，另关 PipeWire，保留网络栈。关闭 ALSA、PulseAudio，摄像头及蓝牙等可选路径仍待审计。 |
+| 打印和 PDF | pdf/BUILD.gn 依赖 //printing，chrome/browser/ui 依赖 PDF。关闭预览时测试代码仍引用 print_preview。当前保留内部打印与预览，关闭 CUPS 和 IPP。 |
+| D-Bus | 保留系统总线。图中存在 portal_settings 和 secret_portal_key_provider，未安装完整 Portal 或密钥环服务，文件选择及可选加载路径待验证。 |
+| 图形 | ANGLE 和 Dawn Vulkan 开启，禁用 SwiftShader。Dawn 的 X11Functions.cpp 由 dawn_use_x11 控制。GN 图与编译输入仍需对照实际进程检查。 |
+| 目标库 | //chrome:chrome_initial 引用 NSS、NSPR 和 libpci。M51 追加 Buildroot libnss、pciutils 和 DejaVu 字体，继续使用已有 D-Bus、GBM、udev、xkbcommon。 |
+
+`task m51:prepare` 生成 effective-args.txt 与 deps.txt。构建后记录 libs.txt 和 runtime.txt。交互启动使用 WHPX、host CPU、8192 MiB、1280×800，默认关闭 CDP。测试仅在恢复启动时临时附加 virtio 端口传递调试管道，独立 profile 位于测试盘。测试页面及截图只用于功能探测。最终硬件验收还需要客体进程映射、Dawn 设备、宿主引擎活动和 SDL 窗口像素。

@@ -26,10 +26,10 @@ if ! echo "$hash  $archive" | sha256sum -c --status; then
     echo "$hash  $archive.part" | sha256sum -c -
     mv "$archive.part" "$archive"
 fi
-tar -xf "$archive" -C m4 codex-acp codex-resources/bwrap
+tar -xf "$archive" -C "$BASE_DIR" codex-acp codex-resources/bwrap
 install -Dm755 m4/zed.bin "$1/usr/bin/zed"
-install -Dm755 m4/codex-acp "$1/usr/bin/codex-acp"
-install -Dm755 m4/codex-resources/bwrap "$1/usr/bin/codex-resources/bwrap"
+install -Dm755 "$BASE_DIR/codex-acp" "$1/usr/bin/codex-acp"
+install -Dm755 "$BASE_DIR/codex-resources/bwrap" "$1/usr/bin/codex-resources/bwrap"
 install -Dm644 external/m4/defaults.nu "$1/usr/share/m4/defaults.nu"
 sed -i '/^\[Unit\]/a RequiresMountsFor=/home/desktop' "$1/usr/lib/systemd/system/niri.service"
 sed -i '/^ExecStart=/i Environment=LANG=C.UTF-8 SHELL=/usr/bin/nu\nExecStartPre=/usr/bin/nu -n /usr/share/m4/defaults.nu' "$1/usr/lib/systemd/system/niri.service"
@@ -38,4 +38,6 @@ sed -i '/^binds {/i spawn-at-startup "/usr/bin/zed"
 # The home volume is supplied by the operator. Never format it at boot.
 sed -i '\|^LABEL=M4HOME |d' "$1/etc/fstab"
 echo 'LABEL=M4HOME /home/desktop ext4 nosuid,nodev,nofail,x-systemd.device-timeout=3s 0 0' >> "$1/etc/fstab"
-"$HOST_DIR/sbin/mke2fs" -q -F -t ext4 -L M4HOME -E root_owner=1000:1000 "$BINARIES_DIR/empty-home.ext4" 128M
+home_size=128M
+if [[ $BASE_DIR == */m51 ]]; then home_size=2048M; fi
+"$HOST_DIR/sbin/mke2fs" -q -F -t ext4 -L M4HOME -E root_owner=1000:1000 "$BINARIES_DIR/empty-home.ext4" "$home_size"

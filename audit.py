@@ -8,12 +8,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-m4 = sys.argv[1:] == ["m4"]
+if len(sys.argv) != 2 or sys.argv[1] not in {"m0", "m1", "m2", "m22", "m3", "m4", "m51"}:
+    sys.exit("Unsupported image stage. Refusing to audit a different image.")
+
+m51 = sys.argv[1] == "m51"
+m4 = m51 or sys.argv[1] == "m4"
 editor = m4 or sys.argv[1:] == ["m3"]
 desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
 m0 = sys.argv[1:] == ["m0"]
-out = Path("output" if m0 else "m4" if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
+out = Path("output" if m0 else sys.argv[1] if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
 images = (Path("m3").resolve() if editor and not m4 else out) / "images"
 image = images / "rootfs.ext2"
 packages = json.loads((images / "packages.json").read_text())
@@ -47,6 +51,81 @@ if m4:
     target["codex-core"] = "0.137.0"
     target["bwrap"] = "bundled with codex-acp 0.16.0"
     bad = re.compile(bad.pattern.replace("bluez", "webrtc|libwebrtc|cpal|alsa|node(?!_runtime$)|npm|sshd|bluez"), re.I)
+
+if m51:
+    from external.m51.process import FORBIDDEN, SOFTWARE
+
+    target["chromium"] = "159.0.8154.112"
+    src = out / ("chromium-" + target["chromium"])
+    chromium = src / "out/m51"
+    prefix = "/usr/lib/chromium/"
+    binaries = ("chrome", "chrome_crashpad_handler", "libEGL.so", "libGLESv2.so")
+    gn_args = (out / "effective-args.txt").read_text().splitlines()
+    graph = (out / "deps.txt").read_text().splitlines()
+    libraries = (out / "libs.txt").read_text().splitlines()
+    runtime = (out / "runtime.txt").read_text().splitlines()
+    expected = Path("external/m51/args.gn").read_text()
+    if (chromium / "args.gn").read_text() != expected:
+        errors.append("GN input differs from the project configuration")
+    flags = {s.split("#", 1)[0].strip() for s in expected.splitlines()} - {""}
+    flags.update({"angle_use_x11 = false", "rtc_use_x11 = false", "rtc_use_x11_extensions = false",
+                  "ozone_platform_headless = false", "use_dawn = true", "enable_vulkan = true",
+                  "angle_enable_vulkan = true", "dawn_enable_vulkan = true"})
+    errors.extend(f"Chromium argument mismatch: {line}" for line in sorted(flags - set(gn_args)))
+    for required in ("//ui/ozone/platform/wayland:wayland", "//sandbox/linux:seccomp_bpf",
+                     "//third_party/dawn/src/dawn/native:native"):
+        if required not in graph:
+            errors.append(f"Missing Chromium target: {required}")
+
+    # Check the generated code as well as declared arguments. USE_QT and
+    # USE_ATK are derived features, not independently settable GN arguments.
+    platforms = (chromium / "gen/ui/ozone/platform_list.txt").read_text().split()
+    if platforms != ["wayland"]:
+        errors.append(f"Unexpected Ozone platforms: {platforms}")
+    headers = "".join((chromium / "gen/ui" / group / "buildflags.h").read_text() for group in ("base", "gl"))
+    buildflags = dict(re.findall(r"BUILDFLAG_INTERNAL_(USE_ATK|USE_GTK|USE_QT|USE_DAWN|ENABLE_VULKAN)\(\) \((\d)\)", headers))
+    if buildflags != {"USE_ATK": "0", "USE_GTK": "0", "USE_QT": "0", "USE_DAWN": "1", "ENABLE_VULKAN": "1"}:
+        errors.append(f"Unexpected Chromium build flags: {buildflags}")
+    defines = {}
+    for rule, needed in {
+        "angle/libANGLE": {"ANGLE_USE_WAYLAND", "ANGLE_ENABLE_VULKAN", "EGL_NO_X11"},
+        "dawn/src/dawn/native/sources": {"DAWN_ENABLE_BACKEND_VULKAN"},
+        "vulkan-loader/src/libvulkan": set(),
+    }.items():
+        text = (chromium / f"obj/third_party/{rule}.ninja").read_text()
+        config = set(re.findall(r" -D(\w+)", text))
+        unexpected = config & {"VK_USE_PLATFORM_XLIB_KHR", "VK_USE_PLATFORM_XCB_KHR", "ANGLE_USE_X11",
+                               "DAWN_USE_X11", "DAWN_ENABLE_SWIFTSHADER"}
+        needed.add("VK_USE_PLATFORM_WAYLAND_KHR")
+        if unexpected or needed - config:
+            errors.append(f"{rule}: unsupported {unexpected}, missing {needed - config}")
+        defines[rule] = sorted((needed & config) | unexpected)
+
+    # GN describes targets. Ninja identifies actual inputs, including static
+    # objects and archives. Omit host-tool directories and unused source trees.
+    excluded = re.compile(
+        r"(?:/|:)(?:x11|xcb|xlib|glx|gtk|gdk|glib|gio|gobject|qt[56]?|atk|cairo|pangocairo|"
+        r"pango|swiftshader|pipewire|X11Functions|message_pump_glib)(?:[/:.]|$)", re.I)
+    for dep in graph:
+        if excluded.search(dep):
+            errors.append(f"Forbidden Chromium dependency: {dep}")
+    inputs = subprocess.check_output([src / "third_party/ninja/ninja", "-C", chromium,
+                                      "-t", "inputs", *binaries], text=True)
+    objects = sorted({p for p in inputs.splitlines() if p.startswith("obj/") and p.endswith((".o", ".a", ".rlib"))})
+    if not objects:
+        errors.append("No Chromium link inputs found")
+    errors.extend(f"Forbidden Chromium input: {p}" for p in objects if excluded.search(p))
+    errors.extend(f"Forbidden GN library: {lib}" for lib in libraries if FORBIDDEN.match(Path(lib).name))
+    icds = {}
+    chromium_modes = {}
+    # Ozone's Vulkan loader can contain the string "libvk_swiftshader.so"
+    # even when the implementation is absent. Check build inputs, installed
+    # files, linked dependencies and the sampled process maps separately.
+    software_references = {}
+    for resource in (*binaries, "icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin",
+                     "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak", "locales/en-US.pak"):
+        with (chromium / resource).open("rb") as file:
+            pinned[prefix + resource] = hashlib.file_digest(file, "sha256").hexdigest()
 
 elf = {}
 scripts = {}
@@ -95,6 +174,11 @@ if not m0:
         errors.append("Unexpected desktop autostart")
     kernel = (out / "build/linux-6.18.7/.config").read_text()
     errors.extend(re.findall(r"^CONFIG_(?:SOUND|BT|WLAN)=[ym]", kernel, re.M))
+    if m51:
+        required = ("USER_NS", "PID_NS", "NET_NS", "SECCOMP", "SECCOMP_FILTER", "SHMEM",
+                    "PROC_PAGE_MONITOR", "VIRTIO_CONSOLE")
+        features["kernel"] = {k: f"CONFIG_{k}=y" in kernel.splitlines() for k in required}
+        errors.extend(f"Missing kernel CONFIG_{k}" for k, ok in features["kernel"].items() if not ok)
 if m2:
     errors.extend(re.findall(r"^CONFIG_DRM_(?:QXL|BOCHS)=[ym]", kernel, re.M))
     if not {"CONFIG_DRM_VIRTIO_GPU=y", "CONFIG_DRM_VIRTIO_GPU_KMS=y"} <= set(kernel.splitlines()):
@@ -118,6 +202,8 @@ for name in target:
     # Internal cross compiler supplies target runtime libraries on M0.
     if bad.match(name) and not (m0 and name == "gcc-final"):
         errors.append(name)
+    if m51 and (FORBIDDEN.match(name) or SOFTWARE.match(name)):
+        errors.append(f"Forbidden target package: {name}")
 for name in crates:
     if bad.match(name) and name not in {"rustc-hash", "rustc-demangle"}:
         errors.append(name)
@@ -139,6 +225,8 @@ with tempfile.TemporaryDirectory(dir=out) as d:
             continue
         if bad.match(path.name) or name.startswith("/usr/include/") or name.endswith(".a"):
             errors.append(name)
+        if m51 and (FORBIDDEN.match(path.name) or SOFTWARE.match(path.name)):
+            errors.append(f"Forbidden image file: {name}")
         if path.is_symlink():
             links[name] = os.readlink(path)
             if ".wants/" in name or ".requires/" in name:
@@ -149,11 +237,21 @@ with tempfile.TemporaryDirectory(dir=out) as d:
         data = path.read_bytes()
         if m4:
             sizes[name] = len(data)
+        if m51 and name.startswith("/usr/share/vulkan/icd.d/") and name.endswith(".json"):
+            icds[name] = json.loads(data)["ICD"]
         if m4:
             if name in pinned:
                 if hashlib.sha256(data).hexdigest() != pinned[name]:
                     errors.append(f"Unrecognized binary {name}")
-                if re.search(rb"/(?:x11rb|x11-dl|xcb|gtk|glib|alsa|cpal|webrtc)-[0-9]|lib(?:X11|xcb|glib-2|asound|pulse)\.so", data):
+                if m51 and name.startswith(prefix):
+                    if path.name in binaries:
+                        for raw in set(re.findall(rb"lib[A-Za-z0-9_+.-]+\.so", data)):
+                            lib = raw.decode()
+                            if bad.match(lib) or FORBIDDEN.match(lib):
+                                errors.append(f"{name}: review {lib}")
+                            if SOFTWARE.match(lib):
+                                software_references.setdefault(name, []).append(lib)
+                elif re.search(rb"/(?:x11rb|x11-dl|xcb|gtk|glib|alsa|cpal|webrtc)-[0-9]|lib(?:X11|xcb|glib-2|asound|pulse)\.so", data):
                     errors.append(f"Forbidden dependency marker in {name}")
             if (name.startswith("/home/desktop/") or path.name in {"auth.json", ".gitconfig", ".git-credentials", "id_rsa", "id_ed25519"}
                     or re.search(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32}", data)
@@ -177,6 +275,15 @@ with tempfile.TemporaryDirectory(dir=out) as d:
         interp = re.findall(r"Requesting program interpreter: (.*?)\]", meta)
         elf[name] = dict(needed=fields("NEEDED"), soname=fields("SONAME"),
                          interpreter=interp, runpath=fields("RUNPATH") + fields("RPATH"))
+        if m51:
+            elf[name]["bytes"] = len(data)
+        if m51 and name.startswith(prefix):
+            symbols = subprocess.check_output(["readelf", "-W", "--dyn-syms", path], text=True)
+            unexpected = re.findall(
+                r"\bUND\s+((?:X(?:OpenDisplay|CloseDisplay|CreateWindow|GetWindow|QueryExtension|InternAtom)|"
+                r"xcb_|gtk_|gdk_|cairo_|pango_|g_(?:object|main|type|signal|file|bus|dbus|variant)_)[\w@.]*)",
+                symbols)
+            errors.extend(f"{name} imports {s}" for s in unexpected)
         for lib in re.findall(rb"(?<![\w-])lib[\w+.-]+\.so(?:\.[0-9]+)*\x00", data):
             modules.add(lib[:-1].decode())
 
@@ -192,6 +299,11 @@ with tempfile.TemporaryDirectory(dir=out) as d:
     for name, record in zip(regular, records):
         mode = int(re.search(r"Mode:\s+([0-7]+)", record)[1], 8)
         uid, gid = map(int, re.search(r"User:\s+(\d+)\s+Group:\s+(\d+)", record).groups())
+        if m51 and name.startswith(prefix):
+            chromium_modes[name] = [oct(mode), uid, gid]
+            executable = Path(name).name in {"chrome", "chrome_crashpad_handler"}
+            if uid or gid or mode != (0o755 if executable else 0o644):
+                errors.append(f"Unexpected permissions for {name}: {chromium_modes[name]}")
         if mode & 0o6000 or "security.capability" in record:
             privileged[name] = [oct(mode), uid, gid]
             if (name != "/usr/libexec/dbus-daemon-launch-helper" or mode != 0o4750
@@ -219,16 +331,22 @@ checked = set()
 def check_tree(name, loaded):
     obj = elf[name]
     checked.add(name)
-    paths = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"]
+    # The target session has no LD_LIBRARY_PATH. Prefer a component's own
+    # $ORIGIN (e.g. ANGLE) over a system library with the same basename.
+    paths = []
     for item in obj["runpath"]:
-        paths.extend(item.replace("$ORIGIN", os.path.dirname(name)).split(":"))
+        origin = os.path.dirname(name)
+        paths.extend(item.replace("$ORIGIN", origin).replace("${ORIGIN}", origin).split(":"))
+    paths.extend(["/lib", "/lib64", "/usr/lib", "/usr/lib64"])
     children = []
     for dep in obj["needed"] + obj["interpreter"]:
         if dep in loaded:
             continue
         for p in paths:
-            child = resolve(os.path.join(p, dep))
+            child = resolve(os.path.normpath(os.path.join(p, dep)))
             if child in elf:
+                if m51:
+                    obj.setdefault("resolved", {})[dep] = child
                 loaded.add(dep)
                 children.append(child)
                 break
@@ -244,6 +362,14 @@ for name, obj in elf.items():
 for name in elf.keys() - checked:
     check_tree(name, set())
 errors.extend(m for m in modules if bad.match(m))
+if m51:
+    errors.extend(f"Forbidden module: {m}" for m in modules if FORBIDDEN.match(m))
+    if resolve("/usr/bin/chromium") != prefix + "chrome":
+        errors.append("Invalid Chromium entry point")
+    if len(icds) != 1 or not all(Path(icd["library_path"]).name == "libvulkan_virtio.so" for icd in icds.values()):
+        errors.append(f"Unexpected Vulkan ICD configuration: {icds}")
+    if "/usr/lib/libvulkan_virtio.so" not in elf:
+        errors.append("Missing Venus ICD")
 for name, line in scripts.items():
     if not line.startswith("#!"):
         if resolve("/bin/sh") not in elf:
@@ -293,11 +419,35 @@ if m4:
                    "/etc/ssl/certs/ca-certificates.crt": "ca-certificates"})
     totals = {}
     for name, size in sizes.items():
-        owner = owners.get(name, "other")
+        owner = "chromium" if m51 and name.startswith(prefix) else owners.get(name, "other")
         totals[owner] = totals.get(owner, 0) + size
     report["regular_file_bytes_by_package"] = totals
     report["acp_source_lock"] = acp_packages
     report["pinned_binaries"] = pinned
+if m51:
+    report["host_packages"] = {k: v.get("version") for k, v in packages.items() if v["type"] == "host"}
+    report["chromium"] = {
+        "effective_args": gn_args,
+        "generated_platforms": platforms,
+        "generated_features": buildflags,
+        "backend_defines": defines,
+        "dependencies": graph,
+        "libraries": libraries,
+        "runtime_deps": runtime,
+        "vulkan_icds": icds,
+        "permissions": chromium_modes,
+        "software_loader_strings": software_references,
+        "binary_bytes": sizes.get(prefix + "chrome"),
+        "payload_bytes": totals.get("chromium"),
+        "binary_sizes": {name: sizes.get(prefix + name) for name in binaries},
+        "resources_bytes": sum(v for k, v in sizes.items() if k.startswith(prefix) and Path(k).name not in binaries),
+        "ninja_object_count": len(objects),
+        "ninja_objects_sha256": hashlib.sha256("\n".join(objects).encode()).hexdigest(),
+        "ninja_archives": [p for p in objects if p.endswith((".a", ".rlib"))],
+        "review_inputs": [p for p in objects if re.search(r"(?:gtk_|kde_|x11_|xcb_|cairo_|pango_|glib_)", p, re.I)],
+        "unverified": ["optional dynamic loads outside sampled paths", "transient processes between samples"],
+        "runtime_evidence": "Produced separately by task test in *-processes.json",
+    }
 (images / "audit.json").write_text(json.dumps(report, indent=2, sort_keys=True))
 print(target, len(elf), "ELF files,", len(crates), "Rust packages", errors)
 if errors:

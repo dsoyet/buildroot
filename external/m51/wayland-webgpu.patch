@@ -1,0 +1,175 @@
+--- a/gpu/command_buffer/service/webgpu_decoder_impl.cc
++++ b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+@@ -67,9 +67,16 @@
+ #include "third_party/skia/include/gpu/ganesh/GrBackendSemaphore.h"
+ #include "third_party/skia/include/gpu/ganesh/SkSurfaceGanesh.h"
+ #include "third_party/skia/include/gpu/graphite/Context.h"
++#include "ui/base/ozone_buildflags.h"
+ #include "ui/gl/gl_context_egl.h"
+ #include "ui/gl/gl_implementation.h"
+ #include "ui/gl/gl_surface_egl.h"
++
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++#include "ui/gl/gl_fence.h"
++#include "ui/ozone/public/ozone_platform.h"
++#endif
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include <dawn/native/D3D11Backend.h>
+@@ -1520,7 +1527,9 @@
+       wgpu::FeatureName::SharedTextureMemoryIOSurface,
+       wgpu::FeatureName::SharedFenceMTLSharedEvent,
+ 
+-#if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_CHROMEOS) || \
++    (BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++     !BUILDFLAG(SUPPORTS_OZONE_X11))
+       wgpu::FeatureName::SharedTextureMemoryDmaBuf,
+       wgpu::FeatureName::SharedFenceSyncFD,
+ #endif
+@@ -1795,6 +1804,18 @@
+       backend_types = {wgpu::BackendType::D3D12};
+ #elif BUILDFLAG(IS_APPLE)
+       backend_types = {wgpu::BackendType::Metal};
++#elif BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++      // Share native pixmaps with the GL compositor through explicit fences.
++      // This does not enable the legacy Vulkan/GL external semaphore path.
++      if (!shared_context_state_->GrContextIsGL() ||
++          !ui::OzonePlatform::GetInstance()
++               ->GetPlatformRuntimeProperties()
++               .supports_native_pixmaps ||
++          !gl::GLFence::IsGpuFenceSupported()) {
++        return nullptr;
++      }
++      backend_types = {wgpu::BackendType::Vulkan};
+ #elif BUILDFLAG(IS_LINUX)
+       if (shared_context_state_->GrContextIsVulkan() ||
+           webgpu_on_vk_gl_interop_ ||
+@@ -1860,7 +1881,17 @@
+     }
+ #endif
+ 
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++    if (use_webgpu_adapter_ != WebGPUAdapterName::kDefault ||
++        adapter_info.backendType != wgpu::BackendType::Vulkan ||
++        adapter_info.adapterType == wgpu::AdapterType::CPU) {
++      return false;
++    }
++    supports_external_textures =
++        adapter.HasFeature(wgpu::FeatureName::SharedTextureMemoryDmaBuf) &&
++        adapter.HasFeature(wgpu::FeatureName::SharedFenceSyncFD);
++#elif BUILDFLAG(IS_APPLE)
+     supports_external_textures =
+         adapter.HasFeature(wgpu::FeatureName::SharedTextureMemoryIOSurface);
+ #elif BUILDFLAG(IS_ANDROID)
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc
+@@ -19,6 +19,7 @@
+ #include "gpu/command_buffer/service/shared_image/shared_image_format_service_utils.h"
+ #include "gpu/command_buffer/service/shared_memory_region_wrapper.h"
+ #include "gpu/config/gpu_finch_features.h"
++#include "ui/base/ozone_buildflags.h"
+ #include "ui/gfx/buffer_types.h"
+ #include "ui/gfx/buffer_usage_util.h"
+ #include "ui/gfx/gpu_memory_buffer_handle.h"
+@@ -372,7 +373,12 @@
+ }
+ 
+ bool OzoneImageBackingFactory::CanImportNativePixmapToWebGPU() {
+-#if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++  // The decoder requires DMA-BUF and sync files on the Vulkan adapter.
++  return shared_context_state_->GrContextIsGL() &&
++         gl::GLFence::IsGpuFenceSupported();
++#elif BUILDFLAG(IS_CHROMEOS)
+   // Safe to always return true here, as it's not possible to create a WebGPU
+   // adapter that doesn't support importing native pixmaps:
+   // https://source.chromium.org/chromium/chromium/src/+/main:gpu/command_buffer/service/webgpu_decoder_impl.cc;drc=daed597d580d450d36578c0cc53b4f72d3b507da;l=1291
+@@ -396,7 +402,10 @@
+ }
+ 
+ bool OzoneImageBackingFactory::CanWebGPUSynchronizeGpuFence() {
+-#if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++  return CanImportNativePixmapToWebGPU();
++#elif BUILDFLAG(IS_CHROMEOS)
+   // Dawn always use sync files on ChromeOS so it's safe to unconditionally
+   // return true here.
+   return true;
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
+@@ -36,6 +36,7 @@
+ #include "third_party/skia/include/core/SkColorSpace.h"
+ #include "third_party/skia/include/gpu/ganesh/GrBackendSemaphore.h"
+ #include "third_party/skia/include/private/chromium/GrPromiseImageTexture.h"
++#include "ui/base/ozone_buildflags.h"
+ #include "ui/gfx/buffer_types.h"
+ #include "ui/gfx/color_space.h"
+ #include "ui/gfx/geometry/rect.h"
+@@ -163,6 +164,15 @@
+   CHECK(!(usage().Has(SHARED_IMAGE_USAGE_CPU_ONLY_READ_WRITE)));
+ 
+ #if BUILDFLAG(USE_DAWN)
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++  if (backend_type != wgpu::BackendType::Vulkan ||
++      !device.HasFeature(wgpu::FeatureName::SharedTextureMemoryDmaBuf) ||
++      !device.HasFeature(wgpu::FeatureName::SharedFenceSyncFD) ||
++      device.HasFeature(wgpu::FeatureName::SharedFenceVkSemaphoreOpaqueFD)) {
++    return nullptr;
++  }
++#endif
+   wgpu::TextureFormat webgpu_format = ToDawnFormat(format());
+   if (webgpu_format == wgpu::TextureFormat::Undefined) {
+     return nullptr;
+--- a/gpu/command_buffer/service/shared_image/shared_image_factory.cc
++++ b/gpu/command_buffer/service/shared_image/shared_image_factory.cc
+@@ -825,6 +825,17 @@
+ 
+   bool share_between_threads = IsSharedBetweenThreads(usage);
+   for (auto& factory : factories_) {
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++    // Fail closed on unsupported pixmaps. No CPU copy or OPAQUE_FD fallback.
++    if (usage.HasAny(SHARED_IMAGE_USAGE_WEBGPU_READ |
++                     SHARED_IMAGE_USAGE_WEBGPU_WRITE |
++                     SHARED_IMAGE_USAGE_WEBGPU_SWAP_CHAIN_TEXTURE |
++                     SHARED_IMAGE_USAGE_WEBGPU_STORAGE_TEXTURE) &&
++        factory->GetBackingType() != SharedImageBackingType::kOzone) {
++      continue;
++    }
++#endif
+     // If a specific stream is being requested (for dynamic allocation),
+     // perform an additional check using the factory's
+     // `IsSupportedForAccessStream`. This check is performed before
+--- a/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc
+@@ -49,6 +49,7 @@
+ #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
+ #include "third_party/skia/include/gpu/vk/VulkanMutableTextureState.h"
+ #include "third_party/skia/include/private/chromium/GrPromiseImageTexture.h"
++#include "ui/base/ozone_buildflags.h"
+ #include "ui/gfx/buffer_types.h"
+ #include "ui/gl/buildflags.h"
+ #include "ui/gl/gl_context.h"
+@@ -783,6 +784,14 @@
+     std::vector<wgpu::TextureFormat> view_formats,
+     scoped_refptr<SharedContextState> context_state) {
+ #if BUILDFLAG(IS_LINUX) && BUILDFLAG(USE_DAWN)
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(SUPPORTS_OZONE_WAYLAND) && \
++    !BUILDFLAG(SUPPORTS_OZONE_X11)
++  // An existing mailbox can predate WebGPU access. Never reinterpret its
++  // opaque semaphores as sync files.
++  if (wgpuDevice.HasFeature(wgpu::FeatureName::SharedFenceSyncFD)) {
++    return nullptr;
++  }
++#endif
+   auto wgpu_format = ToDawnFormat(format());
+ 
+   if (wgpu_format == wgpu::TextureFormat::Undefined) {

@@ -1,5 +1,7 @@
 """Loopback-only acceptance endpoint for one known hello.c change."""
 import base64
+import os
+import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import subprocess
@@ -25,15 +27,21 @@ output=$(m4/target/lib/ld-linux-x86-64.so.2 --library-path m4/target/usr/lib "$d
 test "$output" = "Hello, M4!"
 echo "$output"
 """ % base64.b64encode(SOURCE).decode()
-        # Retry only agent connection failures, never a failed guest build.
-        for attempt in range(3):
-            result = subprocess.run(["smolvm", "machine", "exec", "--name", "buildroot",
-                                     "-u", "brhello", "-w", "/storage/brhello",
-                                     "--timeout", "30s", "--", "bash", "-c", script],
-                                    capture_output=True, timeout=40)
-            if not result.returncode or b"agent operation failed: connect:" not in result.stderr:
-                break
-            self.log_error("smolvm connection failed on attempt %d", attempt + 1)
+        if os.environ.get("BR_REMOTE"):
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            import remote
+            script = script.replace("$PWD/m4/test.", "/tmp/test.").replace("m4/", "m51/")
+            result = remote.hello(script)
+        else:
+            # Retry only agent connection failures, never a failed guest build.
+            for attempt in range(3):
+                result = subprocess.run(["smolvm", "machine", "exec", "--name", "buildroot",
+                                         "-u", "brhello", "-w", "/storage/brhello",
+                                         "--timeout", "30s", "--", "bash", "-c", script],
+                                        capture_output=True, timeout=40)
+                if not result.returncode or b"agent operation failed: connect:" not in result.stderr:
+                    break
+                self.log_error("smolvm connection failed on attempt %d", attempt + 1)
         if result.returncode or result.stdout.strip() != b"Hello, M4!":
             self.send_error(500)
             return

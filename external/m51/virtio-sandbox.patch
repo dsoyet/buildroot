@@ -1,0 +1,49 @@
+--- a/content/common/gpu_pre_sandbox_hook_linux.cc
++++ b/content/common/gpu_pre_sandbox_hook_linux.cc
+@@ -590,6 +590,7 @@
+   sandbox::syscall_broker::BrokerCommandSet command_set;
+   command_set.set(sandbox::syscall_broker::COMMAND_ACCESS);
+   command_set.set(sandbox::syscall_broker::COMMAND_OPEN);
++  command_set.set(sandbox::syscall_broker::COMMAND_READLINK);
+   command_set.set(sandbox::syscall_broker::COMMAND_STAT);
+   if (IsChromeOS() &&
+       (options.use_amd_specific_policies ||
+@@ -651,11 +652,26 @@
+   }
+ 
+   AddStandardGpuPermissions(&permissions);
++  AddDrmGpuPermissions(&permissions);
++  permissions.push_back(BrokerFilePermission::ReadOnly("/sys/class/drm"));
++  permissions.push_back(
++      BrokerFilePermission::ReadOnlyRecursive("/sys/class/drm/"));
++  for (const char* path : {"/usr/share/vulkan/icd.d/virtio_icd..json",
++                           "/usr/lib/libvulkan_virtio.so",
++                           "/usr/lib/gbm/dri_gbm.so"}) {
++    permissions.push_back(BrokerFilePermission::ReadOnly(path));
++  }
+   return permissions;
+ }
+ 
+ bool LoadLibrariesForGpu(
+     const sandbox::policy::SandboxSeccompBPF::Options& options) {
++  // Initialize Mesa only after the GPU sandbox is active. Resolve its
++  // native EGL dependencies first, before the broker restricts file access.
++  dlopen("/usr/lib/libvulkan_virtio.so", dlopen_flag);
++  if (!dlopen("libEGL.so.1", dlopen_flag) ||
++      !dlopen("libGLESv2.so.2", dlopen_flag))
++    return false;
+   LoadVulkanLibraries();
+   if (IsArchitectureArm()) {
+     LoadArmGpuLibraries();
+--- a/content/public/browser/gpu_utils.cc
++++ b/content/public/browser/gpu_utils.cc
+@@ -78,8 +78,7 @@
+       command_line->HasSwitch(switches::kSingleProcess) ||
+       command_line->HasSwitch(switches::kInProcessGPU);
+ 
+-  gpu_preferences.gpu_sandbox_start_early =
+-      command_line->HasSwitch(switches::kGpuSandboxStartEarly);
++  gpu_preferences.gpu_sandbox_start_early = true;
+ 
+   gpu_preferences.enable_vulkan_protected_memory =
+       command_line->HasSwitch(switches::kEnableVulkanProtectedMemory);

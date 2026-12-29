@@ -13,7 +13,9 @@ from pathlib import Path
 if sys.platform != "win32":
     sys.exit("Run this test on Windows with WHPX.")
 images = Path(__file__).resolve().parent
-m4 = sys.argv[1:] == ["m4"]
+m51 = sys.argv[1:] == ["m51"]
+core = m51 and os.environ.get("M51_EXTENDED") != "1"
+m4 = m51 or sys.argv[1:] == ["m4"]
 editor = m4 or sys.argv[1:] == ["m3"]
 desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
@@ -52,9 +54,13 @@ exit
     if m2:
         import gpu
         script += b"\n" + (images / ("desktop.nu" if desktop else "gpu.nu")).read_bytes()
+        if m51:
+            script = script.replace(b"^/tmp/tools/draw --list",
+                b"^/tmp/tools/interop\nrequire ($env.LAST_EXIT_CODE == 0) 'Vulkan capabilities'\n"
+                b"^/tmp/tools/draw --list")
         if desktop and os.environ.get("M22_NATIVE_WSI") == "1":
             script = script.replace(b" '-E' 'MESA_VK_WSI_DEBUG=sw'", b"")
-        if editor:
+        if editor and not core:
             editor_script = (images / "editor.nu").read_text()
             if m4:
                 import bridge
@@ -79,7 +85,7 @@ exit
 if m2:
     port, result = gpu.configure(cmd, images, desktop)
     if editor:
-        cmd[cmd.index("1024M")] = "4096M"
+        cmd[cmd.index("1024M")] = "8192M" if m51 else "4096M"
         result["editor"] = True
         if m4:
             result["m4"] = True
@@ -93,18 +99,53 @@ if m2:
     (images / "gpu.json").write_text(json.dumps(result, indent=2))
 
 timings = {}
-for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
-    if logfile == "resume.log":
+failures = []
+boots = ["boot.log", "resume.log"] if m4 else ["boot.log"]
+if m51:
+    import runpy
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    boots = ["core.log"] if core else [*boots, "browser-resume.log"]
+    suite = dist.parent / "external/m51"
+    cdp = runpy.run_path(str(suite / "cdp.py"))
+    inspect_browser = runpy.run_path(str(suite / "process.py"))["verify"]
+
+for logfile in boots:
+    browser_boot = m51 and logfile != "boot.log"
+    restore = logfile == "browser-resume.log"
+    command = cmd.copy()
+    cdp_wire = None
+    if logfile != "boot.log":
         script = (images / "check.nu").read_bytes() + b"\n" + (images / "resume.nu").read_bytes()
+        if core:
+            script = (images / "check.nu").read_bytes() + b"\n" + (suite / "core.nu").read_bytes()
+        if browser_boot:
+            if not restore:
+                services = runpy.run_path(str(suite / "web.py"))["start"](images)
+            # Only QEMU connects back. Close this ephemeral listener before Chromium starts.
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(10)
+            cdp_port = listener.getsockname()[1]
+            command = [arg.replace("xres=640,yres=480", "xres=1280,yres=800") for arg in command]
+            command.extend(["-smp", "4", "-device", "virtio-serial-pci,id=devtools",
+                            "-chardev", f"socket,id=pipe,host=127.0.0.1,port={cdp_port},server=off",
+                            "-device", "virtserialport,bus=devtools.0,nr=1,chardev=pipe,name=cdp"])
+            script += b"\n" + (suite / "process.nu").read_bytes()
+            script += b"\n" + (suite / "browser.nu").read_bytes().replace(
+                b"M51_RESTORE", b"true" if restore else b"false").replace(
+                b"M51_CORE", b"true" if core else b"false")
         Path(drive.name).write_bytes(script + b" " * (-len(script) % 512))
     path = images / logfile
     if path.exists():
         path.rename(images / f"{path.stem}-{time.time_ns()}.log")
     start = time.monotonic()
     with (images / logfile).open("wb") as log, subprocess.Popen(
-        cmd, cwd=images, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        command, cwd=images, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     ) as vm:
-        timer = threading.Timer(360 if editor else 180, vm.kill)
+        timer = threading.Timer(540 if browser_boot else 360 if editor else 180, vm.kill)
         timer.start()
 
         def expect(marker):
@@ -112,7 +153,7 @@ for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
             while not data.endswith(marker):
                 byte = vm.stdout.read(1)
                 if not byte:
-                    raise RuntimeError(f"Missing {marker!r}, see boot.log")
+                    raise RuntimeError(f"Missing {marker!r}, see {logfile}")
                 log.write(byte)
                 if byte == b"\n":
                     log.flush()
@@ -137,6 +178,9 @@ for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
                 time.sleep(0.04)
 
         try:
+            if browser_boot:
+                with listener:
+                    cdp_wire, _ = listener.accept()
             expect(b"login: ")
             timings[logfile] = time.monotonic() - start
             print(logfile, "cold login", timings[logfile], flush=True)
@@ -147,8 +191,31 @@ for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
                 send(b"source /dev/vdb")
                 expect(b"Hello, Buildroot!\r\n")
                 expect(b"M1-PASS\r\n")
-                if logfile == "resume.log":
-                    expect(b"PERSISTENCE-PASS\r\n")
+                if logfile != "boot.log":
+                    expect(b"SESSION-READY\r\n" if core else b"PERSISTENCE-PASS\r\n")
+                    if browser_boot:
+                        expect(b"BROWSER-READY\r\n")
+                        # Continue draining serial diagnostics during the GPU and CDP checks.
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            checks = pool.submit(cdp["verify"], cdp_wire, services, vm.pid,
+                                                 port, images, restore, core)
+                            checks.add_done_callback(lambda job: vm.kill() if job.exception() else None)
+                            try:
+                                expect(b"BROWSER-EXIT\r\n")
+                            finally:
+                                failure = checks.result()
+                                if failure:
+                                    failures.append(failure)
+                        log.flush()
+                        try:
+                            inspect_browser(path, gpu=not restore and not core)
+                        except RuntimeError as exc:
+                            failures.append(str(exc))
+                        if restore:
+                            expect(b"SHORTCUT-READY\r\n")
+                            with cdp["keyboard"](port) as press:
+                                press("alt", "f3")
+                            expect(b"SHORTCUT-PASS\r\n")
                 elif not m2:
                     expect(b"login: ")
                     send(b"serialtest")
@@ -209,10 +276,17 @@ for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
             if m4 and logfile == "boot.log":
                 server.shutdown()
                 server.server_close()
+            if browser_boot:
+                if cdp_wire is not None:
+                    cdp_wire.close()
+                if core or restore or sys.exc_info()[0]:
+                    for service in services:
+                        service.shutdown()
+                        service.server_close()
             timer.cancel()
             vm.kill()
             vm.wait()
-            if m1 and (not m4 or logfile == "resume.log" or sys.exc_info()[0]):
+            if m1 and (logfile == boots[-1] or sys.exc_info()[0]):
                 for attempt in range(11):
                     try:
                         Path(drive.name).unlink()
@@ -223,6 +297,11 @@ for logfile in (["boot.log", "resume.log"] if m4 else ["boot.log"]):
                         time.sleep(0.2)
 
 (images / "login-seconds.json").write_text(json.dumps(timings, indent=2))
+if failures:
+    sys.exit(f"M5.1 acceptance failed: {failures}")
+if core:
+    print("M5.1 core passed. Extended checks not run.")
+    sys.exit(0)
 boot = (images / "boot.log").read_text(encoding="utf-8", errors="replace")
 if not m1:
     mapped = set(re.findall(r"^.*\s(/[^\s]+\.so\S*)$", boot, re.M))
@@ -244,7 +323,7 @@ else:
         return int(re.search(label + r":\s+(\d+)", build).group(1))
     used = (stat("Block count") - stat("Free blocks")) * stat("Block size")
     summary = [build, f"WHPX -cpu host login seconds: {timings}", f"Ext2 allocated bytes including metadata: {used}",
-               f"Windows QEMU WHPX, 1 vCPU, {4096 if editor else 1024 if m2 else 256} MiB, snapshot. Post-login /proc/meminfo:",
+               f"Windows QEMU WHPX, 1 vCPU, {8192 if m51 else 4096 if editor else 1024 if m2 else 256} MiB, snapshot. Post-login /proc/meminfo:",
                *re.findall(r"^Mem(?:Total|Free|Available):.*", boot, re.M),
                "Running services after login:",
                *re.findall(r"^\S+\.service +loaded active running.*", boot, re.M),
@@ -290,12 +369,26 @@ else:
     if m4:
         sizes = audit["regular_file_bytes_by_package"]
         summary += [
-            f"M4 MiB: kernel {(images / 'bzImage').stat().st_size / 2**20:.2f}, ext2 used {used / 2**20:.2f}",
+            f"{'M5.1' if m51 else 'M4'} MiB: kernel {(images / 'bzImage').stat().st_size / 2**20:.2f}, ext2 used {used / 2**20:.2f}",
             "File lengths (bytes; hard links counted per path): " + json.dumps(sizes),
             f"Zed action to unauthenticated ACP reply including polling: {result['auth_required_seconds']:.3f} s",
             *re.findall(r"^(?:Idle busy percent|VmRSS|ACPMapped):.*", boot, re.M),
             "User volume survived a new WHPX boot. See resume.log.",
             "No credentials supplied. Model latency, authenticated sessions and agent actions unverified.",
+        ]
+    if m51:
+        starts = {}
+        for name in boots[1:]:
+            serial = (images / name).read_text(errors="replace")
+            starts[name] = int(re.search(r"BROWSER-START-MS (\d+)", serial)[1])
+        (images / "browser-start-ms.json").write_text(json.dumps(starts, indent=2))
+        summary += [
+            "Browser boots: 4 vCPUs, 8192 MiB, 1280x800, WHPX, SDL, default DMA-BUF.",
+            "Chromium launch to focused Niri window, ms including polling: "
+            f"{starts['resume.log']} first, {starts['browser-resume.log']} after guest restart.",
+            "CDP, HTTP, TLS, WebSocket, WebAssembly, download, clipboard and Alt+F3 passed.",
+            "Homepage, cookie, local storage, IndexedDB and downloaded bytes survived a new boot.",
+            "See cdp.json, cdp-resume.json, graphics.json and *-processes.json.",
         ]
     (images / "report.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 

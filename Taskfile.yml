@@ -3,7 +3,7 @@ version: '3'
 vars:
   STAGE: m1
   OUT: '{{if eq .STAGE "m0"}}output{{else}}{{.STAGE}}{{end}}'
-  DEST: '{{if eq .STAGE "m0"}}dist/m23/m0{{else if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3") (eq .STAGE "m4")}}dist/{{.STAGE}}{{else}}dist{{end}}'
+  DEST: '{{if eq .STAGE "m0"}}dist/m23/m0{{else if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3") (eq .STAGE "m4") (eq .STAGE "m51")}}dist/{{.STAGE}}{{else}}dist{{end}}'
   VM: smolvm machine exec --name buildroot
   HOME_DIR: /storage/brhello
   USER_EXEC: '{{.VM}} -u brhello -e HOME={{.HOME_DIR}} -w {{.HOME_DIR}} --timeout 12h --'
@@ -26,6 +26,10 @@ tasks:
       - smolvm machine cp --uid 1000 --gid 1000 external buildroot:{{.HOME_DIR}}/
       - for: [build.sh, run.sh, m1.sh, sdk.sh]
         cmd: smolvm machine cp --uid 1000 --gid 1000 {{.ITEM}} buildroot:{{.HOME_DIR}}/{{.ITEM}}
+  m51:prepare:
+    deps: [sync]
+    cmds:
+      - '{{.USER_EXEC}} bash external/m51/prepare.sh'
   build:
     deps: [sync]
     cmds:
@@ -45,10 +49,10 @@ tasks:
       - for: [packages.json, build.txt, audit.json]
         cmd: smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/{{.ITEM}} {{.DEST}}/{{.ITEM}}
       - if [ "{{.DEST}}" != dist ] && [ "{{.STAGE}}" != m0 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/tools.ext2 {{.DEST}}/tools.ext2 && cp gpu.py gpu.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m22 ] || [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ]; then cp external/zed/editor.nu {{.DEST}}/; fi
-      - if [ "{{.STAGE}}" = m4 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/m4/images/empty-home.ext4 {{.DEST}}/empty-home.ext4; fi
-      - if [ "{{.STAGE}}" = m4 ]; then cp external/m4/bridge.py external/m4/*.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m22 ] || [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ] || [ "{{.STAGE}}" = m51 ]; then cp desktop.py desktop.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m3 ] || [ "{{.STAGE}}" = m4 ] || [ "{{.STAGE}}" = m51 ]; then cp external/zed/editor.nu {{.DEST}}/; fi
+      - if [ "{{.STAGE}}" = m4 ] || [ "{{.STAGE}}" = m51 ]; then smolvm machine cp buildroot:{{.HOME_DIR}}/{{.OUT}}/images/empty-home.ext4 {{.DEST}}/empty-home.ext4; fi
+      - if [ "{{.STAGE}}" = m4 ] || [ "{{.STAGE}}" = m51 ]; then cp external/m4/bridge.py external/m4/*.nu {{.DEST}}/; fi
   test:
     deps: [export]
     cmds:
@@ -94,14 +98,23 @@ tasks:
     cmds:
       - ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2200 Administrator@127.0.0.1 hostname
       - uv run --no-project python m23.py rdp
+  m51:run:
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m51, RAM: 8192M}
   m4:run:
-    dir: dist/m4
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m4, RAM: 4096M}
+  desktop:run:
+    internal: true
+    dir: dist/{{.VERSION}}
     cmds:
       - uv run --no-project python ../../winq.py --check
       - if [ ! -e home.ext4 ]; then cp -n empty-home.ext4 home.ext4; fi
       - >-
         ../tools/winq-11.2.0/qemu-system-x86_64.exe
-        -accel whpx -cpu host -machine q35 -m 4096M -vga none
+        -accel whpx -cpu host -machine q35 -m {{.RAM}} -vga none
         -device virtio-vga-gl,blob=on,hostmem=1G,venus=on,xres=1280,yres=800
         -display sdl,gl=on -monitor none -serial stdio
         -nic user,model=virtio-net-pci,ipv6=off
@@ -109,3 +122,32 @@ tasks:
         -drive file=rootfs.ext2,format=raw,if=virtio,snapshot=on
         -drive file=home.ext4,format=raw,if=virtio
         -append "rootwait root=/dev/vda console=ttyS0 net.ifnames=0 systemd.wants=niri.service"
+  remote:doctor:
+    cmds:
+      - uv run --no-project python remote.py doctor
+  remote:sync:
+    cmds:
+      - uv run --no-project python remote.py sync
+  remote:build:
+    cmds:
+      - uv run --no-project python remote.py build
+  remote:status:
+    cmds:
+      - uv run --no-project python remote.py status
+  remote:stop:
+    cmds:
+      - uv run --no-project python remote.py stop
+  remote:export:
+    cmds:
+      - uv run --no-project python remote.py export
+  remote:test:
+    cmds:
+      - uv run --no-project python remote.py test
+  m51:extended:
+    env:
+      M51_EXTENDED: '1'
+    cmds:
+      - uv run --no-project python remote.py test
+  remote:all:
+    cmds:
+      - uv run --no-project python remote.py all
