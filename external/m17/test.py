@@ -27,6 +27,33 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
+def restore_history(state, commit):
+    # Rollback normally keeps the outgoing release available. Do not leave
+    # the temporary marker as the operator's next recovery target.
+    require(len(state) == 3 and state[0] == state[1] and
+            all(re.fullmatch("[0-9a-f]{64}", item) for item in state), "Invalid original history")
+    require(re.fullmatch("[0-9a-f]{40}", commit), "Invalid marker")
+    remote(f"""set -eu
+umask 077
+mkdir /run/ux-deploy
+trap "nu -n -c 'rm /run/ux-deploy'" EXIT
+cd /var/lib/ux
+test ! -e pending
+read base current previous <state
+test "$base" = {state[0]} && test "$current" = {state[1]} || exit 1
+test "$(head -n 1 "$previous")" = "UX5406SA {commit}"
+for id in {state[0]} {state[2]}; do
+    test "$(nu -n -c "open --raw $id | hash sha256")" = "$id"
+done
+test ! -e state.before-test
+echo '{" ".join(state)}' >state.before-test
+sync
+mv state.before-test state
+sync
+""")
+    require(remote("cat /var/lib/ux/state").split() == state, "Recovery history changed")
+
+
 def test():
     token = secrets.token_hex(6)
     branch = f"m17-{token}"
@@ -84,6 +111,7 @@ git rev-parse HEAD
     require(desktop("os version") == baseline and desktop(sentinel) == before,
             "Rollback or user data mismatch")
     require(remote("cat /var/lib/ux/state").split()[1] == state[1], "Original manifest not restored")
+    restore_history(state, commit)
     print("Verified", baseline, "->", version, "->", baseline, "and unchanged user workspace")
 
 
