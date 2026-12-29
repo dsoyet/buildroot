@@ -91,7 +91,10 @@ if __name__ == "__main__":
             root = Path(part, "root")
             for file in root.rglob("*"):
                 if file.is_symlink() or not file.is_dir():
-                    paths[str(file.relative_to(root))] = file
+                    name = str(file.relative_to(root))
+                    # Never undo the later layers when only a sibling binary changes.
+                    if (part, name) not in {("m12", "usr/bin/power"), ("m13", "usr/bin/files")}:
+                        paths[name] = file
         package(rev, Path(baseline), paths, Path("release.ux"))
     else:
         _, tree, images, rev, *old = sys.argv

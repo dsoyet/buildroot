@@ -90,9 +90,11 @@ def package():
 
 
 def test(stage):
-    if stage not in ("m11", "m12", "m17"):
+    if stage not in ("m11", "m12"):
         inputs()
     for part in (PARTS if stage == "ux" else (stage,)):
+        if part == "m17":
+            subprocess.run([sys.executable, "-u", "external/ux/auth.py"], check=True)
         script = "external/ux/resume.py" if part == "m16" else f"external/{part}/test.py"
         subprocess.run([sys.executable, "-u", script], check=True)
 

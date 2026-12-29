@@ -52,6 +52,14 @@ for part in m12 m13 m14 m15 m16 m17; do
     mkdir -p "$part/src"
     rsync -rci --delete "$tmp/external/$part/" "$part/src/"
     if grep -q "^external/$part/" changed; then
+        # Seed dependency sources once. Never let Cargo or make write to CS64 outputs.
+        if [[ ! -d $part/cargo/registry && -d ../$part/cargo/registry ]]; then
+            mkdir -p "$part/cargo"
+            cp -a --reflink=auto "../$part/cargo/registry" "$part/cargo/"
+        fi
+        if [[ $part = m14 && ! -e m14/ffmpeg-9.0.3.tar.xz ]]; then
+            cp --reflink=auto ../m14/ffmpeg-9.0.3.tar.xz m14/
+        fi
         bash "$part/src/build.sh"
         stages+=("$part")
     fi

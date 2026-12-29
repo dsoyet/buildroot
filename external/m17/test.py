@@ -48,8 +48,8 @@ def test():
 git clone {URL} {work}
 cd {work}
 git pull --ff-only >&2
-test "$(git rev-parse HEAD)" = {revision}
-git checkout -b {branch} >&2
+git merge-base --is-ancestor {revision} HEAD
+git checkout -b {branch} {revision} >&2
 echo {version} > external/m17/version
 git add external/m17/version
 git -c user.name=UX5406SA -c user.email=ux@localhost commit -m 'Verify UX incremental build' >&2
