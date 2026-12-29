@@ -1,0 +1,9 @@
+[Unit]
+Description=Desktop sleep inhibitor
+
+[Socket]
+ListenStream=/run/power-inhibit.sock
+SocketUser=desktop
+SocketMode=0600
+Accept=yes
+MaxConnections=16
