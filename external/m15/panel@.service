@@ -1,0 +1,19 @@
+[Unit]
+Description=Apply a desktop settings request
+
+[Service]
+ExecStart=/usr/bin/panel-control
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ReadOnlyPaths=/sys
+ReadWritePaths=/sys/devices/system/cpu/cpufreq /var/lib/power -/var/lib/panel -/run/wpa_supplicant
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=30
