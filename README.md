@@ -4,7 +4,8 @@
 
 ## 当前状态
 
-- [M11–M13 Zenbook S 14](#m11m13-zenbook-s-14) 已部署。Chromium 硬解、电源控制和原生终端通过真机核心验收。M10 的 BootNext 已由本次重启使用，永久顺序保持 0003,0000。下次可从固件菜单选择 Buildroot 0001。
+- [M14–M17 Zenbook S 14](#m14m17-zenbook-s-14) 已在线部署。支持原生播放器、状态栏与设置、睡眠管理和从笔记本发起的增量更新。固件菜单仍可选择 Buildroot 0001，永久顺序保持 0003,0000。
+- [M11–M13 Zenbook S 14](#m11m13-zenbook-s-14) 保留 Chromium 硬解、电源控制和原生终端的已验收基线与恢复归档。
 - [M10 Zenbook S 14](#m10-zenbook-s-14) 保留原 Profile、UKI 和对应恢复归档。
 
 - M6–M8 核心验收通过。运行集成镜像用 `task m8:run`，默认 `task run` 仍指向稳定的 M5.2。
@@ -19,7 +20,77 @@
 
 ## 构建与验收
 
+### M14–M17 Zenbook S 14
+
+#### 日常使用
+
+- 在文件管理器打开 MP4、MKV 或 WebM，或执行 `player FILE`。Space 暂停或继续，左右跳转 5 秒，上下调节 5% 音量，M 静音，F 切换全屏，Q 或 Esc 退出。
+- 点击状态栏工作区编号切换工作区，点击其余区域或按 Super+S 打开设置。F1 扫描无线网络，F2 选择已连接配置，支持开放网络及 WPA-PSK。可忘记由设置程序加入的网络。初始管理网络保留在设备上。新增网络配置仅存于 root 可读的 `/var/lib/panel/networks.conf`。
+- F3 静音，F4 切换电源模式，F5/F6 音量，F7/F8 亮度。显示设置读取 Niri 公布的分辨率与刷新率。F9 切换模式，F10 切换缩放，K 确认，12 秒后未确认或关闭设置会恢复。显示调整仅作用于当前会话。
+- `power suspend` 通过 logind 进入 s2idle，唤醒后重新应用供电策略。Niri 默认空闲 300 秒关屏，输入恢复。重要任务使用 `power inhibit COMMAND [ARG...]`，播放器和维护命令自动申请抑制。远端构建提交后独立运行。
+- 电源键、合盖及自动挂起默认关闭。按需在 `/etc/systemd/logind.conf.d/90-local.conf` 的 `[Login]` 下分别配置 `HandlePowerKey`、`HandleLidSwitch`、`HandleLidSwitchExternalPower`、`HandleLidSwitchDocked`、`IdleAction` 和 `IdleActionSec`。需要挂起时对相应动作使用 `suspend`，关闭用 `ignore`。现场确认唤醒条件再重载 logind。未启用休眠到磁盘。
+
+#### 笔记本开发与更新
+
+以 `desktop` 用户在 Zed 打开 `/home/desktop/buildroot`。Ctrl+Alt+C 进入 Codex ACP 认证界面。Super+Enter 打开 Terminal，在 Nushell 进入项目根目录。默认 Git 远端 `ux-builder:os.git` 是 7945HX 上的专用仓库。发布开发分支可用 `git push -u origin HEAD`，不会自动推送到 GitHub。
+
+1. `git pull --ff-only` 后创建分支，编辑、检查并提交。工作树干净时运行 `os build`。它将当前提交推到专用引用并提交后台增量构建。只同步源码时用 `os sync`。
+2. `os status` 查询，`os logs` 跟踪日志。断开 SSH 或结束日志查看不影响构建。用 `os cancel` 停止，回到相同提交用 `os resume` 复用已有输出。
+3. 构建完成后执行 `os export`，核对提交、SHA-256 及变更文件。按最后一行的三个参数执行 `os update dist/ux/<提交>.ux <提交> <SHA-256>`。本地普通用户须在 60 秒内按 Ctrl+Alt+F2，核对控制台信息后输入 `YES`，Ctrl+Alt+F1 返回。管理员也可在设备上直接执行同一命令。用 `os version` 查看客户端版本，按更新提示重新打开应用或重启受影响服务。
+4. `os rollback` 按上一份清单恢复。操作显式发起，不自动重启。管理员仅在确需重新启动验证时用 `os boot-next` 检查并设置已有 Boot0001。未完成更新留下 `/var/lib/ux/pending`，此时保留现场，核对当前和目标清单及对象后再恢复。不要直接删除标记、单独切换 UKI 或反复重启。
+
+本地更新器以既有 UX5406SA、Linux 6.18.7 和已登记路径为边界。它核对机型、磁盘、PARTUUID、挂载、空间、运行服务、清单与权限，系统文件逐个同目录换名。受管文件、模块、UKI 和清单按 SHA-256 保留于 p5 的 `/var/lib/ux`，更新与回滚共用锁。只有 UKI 内嵌内容改变才允许写 p1 的 Buildroot 文件。对应系统与模块须在同一发布包内。普通用户的工作目录、设备凭据、无线配置和浏览器资料均不在清单内。
+
+7945HX 的受限 SSH 命令只开放专用 Git 和构建操作。作业在 br-m51 内以 `brhello` 运行，复用 SDK、源码与缓存，独占 `os/` 输出。日常增量覆盖 `external/m12` 至 `external/m17` 的现有系统文件，保留 M14 文件管理器与 M16 电源工具的叠加关系。新系统路径、内核版本和其他基础组件改动需要重新集成。准备同版内核配套发布时，构建侧可用 `external/m17/bundle.py TREE IMAGES REV PREVIOUS_MANIFEST` 将匹配的文件树、模块和已生成的 UKI 与基准清单一起核对并导出差异包。日常增量流程不编译 Chromium、内核或生成 UKI。
+
+#### CS64 集成入口
+
+保留 7945HX 的 `br-m51`、`m10`、`ux` 及对应 SDK 和 CS64 的 `dist/m10`、`dist/ux`。新产物与部署回执位于 `dist/ux17`。控制端使用已有的 uv、Task、SSH 和 FFmpeg。
+
+| 任务 | 用途 |
+| --- | --- |
+| `task m14:build`、`task m15:build`、`task m16:build`、`task m17:build` | 以普通用户分别编译至 7945HX 的独立目录。 |
+| `task ux:build`、`task ux:package` | 前者构建四阶段并打包，后者仅用匹配的阶段产物打包。校验 M11–M13 基线、文件元数据和依赖后导出。 |
+| `task ux:update` | 要求当前提交与归档对应。检查原恢复产物，在线核对已有文件并替换变更项，登记恢复清单。ESP 只读。 |
+| `task ux:provision` | 部署后为笔记本登记独立设备密钥、固定主机公钥和受限构建命令，同步 main 至专用仓库。仅在项目不存在时克隆，已有项目自行快进。 |
+| `task m14:test`、`task m15:test` | 自制短片与桌面设置实机验收。运行前保存工作，期间请勿操作桌面。 |
+| `task m16:test` | **实际挂起一次**。接电、开盖、保留 Zed，确认无人使用、RTC 无其他闹钟。设置 25 秒 RTC 闹钟并检查唤醒前后的状态。每次开机最多提交一次。 |
+| `task m17:test` | 核对原生开发工作区与 ACP 截图，在专用分支构建版本标记，以管理员身份在设备上安装并回滚，仅在已登记的集成基线上运行。 |
+| `task ux:test` | 顺序执行四项验收，包含实际挂起、更新和回滚。仅在满足全部前提时使用，已独立完成的验收无需重复运行。 |
+| `task ux:live-update` | 仅在 NixOS Live 恢复时使用。核对既有 UKI 和启动项，保留设备数据并恢复系统树，使用 BootNext。恢复后核对部署回执及本地清单。 |
+
+#### 2026-12-30 集成记录
+
+UX5406SA 的发布提交为 `68ea762`。在 7945HX 复用 M11–M13 基线与既有工具链，首次阶段构建约为 M14 71 秒、M15 39 秒、M16 1 秒、M17 1 秒。随后统一增量构建四阶段分别为 4.7、0.6、0.7、0.8 秒，最后一次打包与审计 7.2 秒。耗时不含控制端归档下载。未重编 Chromium、Zed、内核和 Mesa。
+
+| 指标（字节） | M11–M13 | M14–M17 | 增量 |
+| --- | ---: | ---: | ---: |
+| 根树（du -sb，逻辑大小） | 1,595,033,153 | 1,619,754,003 | 24,720,850 |
+| root.tar.zst | 548,907,353 | 559,007,485 | 10,100,132 |
+| UKI | 7,378,432 | 7,378,432 | 0 |
+
+播放器参考 [Gallery 24e78ef](https://github.com/dsoyet/gallery/tree/24e78ef75ccd7a1817b3ef730282e554d9c1dd3c) 的时间戳、音频时钟和帧生命周期处理。精简 FFmpeg 9.0.3 静态链接，关闭网络、编码器、过滤器和命令行工具。沿用 winit 0.30.13、wgpu 30.0.2、Intel iHD、ALSA，借助 ash 和 wgpu-hal 导入 DRM PRIME。VA 完成同步后检查各平面的格式、偏移、步幅、modifier 和 Vulkan 导入能力，释放 GPU 所有权后才归还解码帧。着色器处理色彩矩阵及范围。
+
+| 自制短片 | 尺寸与像素格式 | 选中帧数 | Xe 媒体引擎周期增量 |
+| --- | --- | ---: | ---: |
+| H.264 MP4 | 1920×1080 NV12 | 216 | 4,038,865 |
+| HEVC MKV | 1920×1080 P010 | 144 | 2,762,024 |
+| VP9 WebM | 1280×720 NV12 | 144 | 1,159,018 |
+| AV1 WebM | 3840×2160 NV12 | 144 | 8,862,143 |
+
+四个样本均使用 modifier `0x100000000000009`，直接导入两平面、应用层 `gpu_copy=false`，未走 CPU 像素回读。驱动内部复制未测。Vulkan 画面变化、ALSA 输出、文件管理器打开、暂停、双向跳转、音量、静音、全屏、退出和播放抑制均通过。4K AV1 连播 6 秒，四段均未记录丢帧。
+
+状态栏直接使用 Wayland 客户端与 wlr Layer Shell，预留 34 个逻辑像素，结合 Niri 事件、ALSA 通知、文件变化及分钟刷新。设置沿用 egui/eframe 0.38.1 和 Vulkan。复用现有字体和 wpa_supplicant 2.12，启用受限控制接口。已核对普通用户、活动工作区与窗口、电池、Wi-Fi、音量、策略和设备时间。设置实测亮度、音量、静音、三种策略、扫描和选择当前已连接网络，内屏 2880×1800 在 120 与 60.001 Hz 间切换，缩放从 2 预览到 2.25 后超时恢复。未断开唯一的管理网络去测试新凭据。
+
+空闲熄屏、恢复和睡眠抑制通过。一次 RTC 定时 s2idle 有内核进入和退出记录，成功计数增加 1，失败计数为 0，29.4 秒后 SSH 可用。核对了内屏、键盘和触控板设备、NVMe、Wi-Fi、SOF 播放及原有 Niri、Zed、Terminal、Nushell、Chromium 窗口和文件。跨睡眠 SSH 管道被重置，重接同一个测试浏览器和 GPU 进程后，Intel Xe WebGPU 像素读回、沙箱及 H.264 VA-API 解码通过。验收入口已改为主动断开并重接私有管道，单独验证了两次 SSH 连接间的页面保持，未重复挂起。内核仍报告 intel-hid 按钮能力查询警告，硬件驻留计数为 0，未验证深度节能。
+
+笔记本普通用户已用 Terminal 和 Zed 打开工程，确认 ACP 认证入口，未登录账号。Git clone、pull、commit、push 及通过 SSH 提交构建、断开后查询、下载、版本和哈希核对通过。最终版本标记 `5a0a843` 在 7945HX 构建用时 1 秒。更新仅替换 `/usr/bin/os`，实测生效、回滚和用户文件保持，验收后恢复原有回滚目标 `8d9ea35`。此次由 SSH 管理员在笔记本执行安装与回滚，本地 tty2 确认、不同 UKI 切换、构建取消恢复和故障演练未实测。
+
+根树审计覆盖 245 个 ELF 和 17 个固件文件，禁用依赖检查通过。新增工具复用 libsystemd、libwayland-client、libcrypto 和现有命令。唯一特权文件仍为 D-Bus helper（root:101，4750），BusyBox 为 0755。未写 EFI、重启或变更固件设置。验收材料保留在控制端的 `dist/ux/m14`、`dist/ux/m15`、`dist/ux/m16` 和 `dist/ux17`，不进入仓库。
+
 ### M11–M13 Zenbook S 14
+
+本节的集成命令和实测数据对应历史版本 `69e288d`。当前分支的 `ux:*` 任务见上节。
 
 在 M10 实机上使用新的 UX5406SA Profile。控制端沿用 M10 的 SSH 主机公钥文件、uv、Task 与 FFmpeg。7945HX 的 br-m51 构建环境须保留 M10、M8、M7、Rust 与 SDK 工作目录。三个增量阶段分别写入 brhello 下的 m11、m12、m13，集成目录为 ux。
 
