@@ -1,0 +1,44 @@
+--- a/main.rs
++++ b/main.rs
+@@ -284,13 +284,16 @@
+         if browser {
+             ensure!(html(path), "Select an HTML file");
+         }
+-        let mut child = Command::new(if browser {
++        Self::spawn(Command::new(if browser {
+             "/usr/bin/chromium"
+         } else {
+             "/usr/bin/zed"
+         })
+-        .arg(Self::uri(path)?)
+-        .spawn()?;
++        .arg(Self::uri(path)?))
++    }
++
++    fn spawn(command: &mut Command) -> Result<()> {
++        let mut child = command.spawn()?;
+         std::thread::spawn(move || {
+             let _ = child.wait();
+         });
+@@ -416,7 +419,9 @@
+                 item.validate(false)?;
+                 self.launch(key == Key::B, &item.path)?;
+             }
+-            (true, Key::T) if manager => self.launch(false, &self.folder)?,
++            (true, Key::T) if manager => {
++                Self::spawn(Command::new("/usr/bin/terminal").arg(ops::resolve(&self.folder)?))?
++            }
+             _ => (),
+         }
+         self.reveal = true;
+--- a/view.rs
++++ b/view.rs
+@@ -208,7 +208,7 @@
+         } else {
+             match self.dialog.mode {
+                 Mode::Manage => {
+-                    "Enter  Open     Space  Mark     Ctrl+L  Path     Backspace  Up     Ctrl+H  Hidden     F5  Refresh\nCtrl+N  New file     Ctrl+Shift+N  Folder     F2  Rename     Ctrl+C/X/V  Copy/Cut/Paste     Del  Delete\nCtrl+E  Zed     Ctrl+B  HTML     Ctrl+T  Open here in Zed, then Ctrl+\u{60} for Terminal     Esc  Quit"
++                    "Enter  Open     Space  Mark     Ctrl+L  Path     Backspace  Up     Ctrl+H  Hidden     F5  Refresh\nCtrl+N  New file     Ctrl+Shift+N  Folder     F2  Rename     Ctrl+C/X/V  Copy/Cut/Paste     Del  Delete\nCtrl+E  Zed     Ctrl+B  HTML     Ctrl+T  Terminal here     Esc  Quit"
+                 }
+                 Mode::Directory => {
+                     "Enter  Browse     Ctrl+Enter  Choose marked or current folder     Ctrl+L  Path     Esc  Cancel"
