@@ -4,7 +4,8 @@
 
 ## 当前状态
 
-- [M10 Zenbook S 14](#m10-zenbook-s-14) 已在 UX5406SA 上通过 UKI 直启和一次重启。两次均使用 BootNext，保留原 BootOrder。交付时另设了一次 BootNext=0001，供拔掉 Ventoy 后下次开机使用。实体输入、内屏观感和听感待现场确认。
+- [M11–M13 Zenbook S 14](#m11m13-zenbook-s-14) 已部署。Chromium 硬解、电源控制和原生终端通过真机核心验收。M10 的 BootNext 已由本次重启使用，永久顺序保持 0003,0000。下次可从固件菜单选择 Buildroot 0001。
+- [M10 Zenbook S 14](#m10-zenbook-s-14) 保留原 Profile、UKI 和对应恢复归档。
 
 - M6–M8 核心验收通过。运行集成镜像用 `task m8:run`，默认 `task run` 仍指向稳定的 M5.2。
 
@@ -17,6 +18,66 @@
 - M4 无账号回归已通过。ChatGPT 认证、真实模型响应、Agent 文件修改与构建测试、认证持久化待用户手动验证。
 
 ## 构建与验收
+
+### M11–M13 Zenbook S 14
+
+在 M10 实机上使用新的 UX5406SA Profile。控制端沿用 M10 的 SSH 主机公钥文件、uv、Task 与 FFmpeg。7945HX 的 br-m51 构建环境须保留 M10、M8、M7、Rust 与 SDK 工作目录。三个增量阶段分别写入 brhello 下的 m11、m12、m13，集成目录为 ux。
+
+| 任务 | 用途 |
+| --- | --- |
+| `task m11:build`、`task m12:build`、`task m13:build` | 分别生成媒体、电源、终端与文件管理器覆盖树。 |
+| `task ux:build` | 顺序执行三个构建并打包。若三者已完成，可单独运行 `task ux:package`。校验 M10 基线，合并文件及快捷键，审计后导出至 `dist/ux/`。 |
+| `task ux:update` | 在线更新运行 M10 的指定机器。需保留 CS64 上完整的 `dist/m10`。校验机型、磁盘、挂载、UKI 和文件哈希，只替换清单中的系统文件，遇到本地修改停止。ESP 只读，不修改启动变量，不自动重启。 |
+| `task ux:live-update` | 从 NixOS Live 复用 M10 更新器，前提与 `task m10:update` 相同。 |
+| `task ux:test` | 在更新后进入 Niri 的机器运行一次集成验收。先关闭其他 Chromium，保留 Zed，期间请勿操作桌面。检查 M10 系统和沙箱、WebGPU、ACP 协议及认证界面、三项新功能。认证截图在 `dist/ux/auth.png`，需目视确认。 |
+| `task m11:test`、`task m12:test`、`task m13:test` | 独立执行短视频、策略和亮度、终端交互验收。仅测试时临时加载 uinput 模块，结束时卸载。 |
+
+在线更新按文件替换，无整树原子切换。使用 `dist/ux/changes.json` 核对本次增量，`deployed.json` 记录上次成功的在线更新。首次切换到新 Profile 前确认当前编辑已保存并核对 Buildroot 的 BootNext。只在已有启动项匹配时重启一次。保留 CS64 和 7945HX 的 M10 根归档及同版 UKI。若启动失败，用 Live 按 SPEC.md 第 8 节的设备约束核对分区，从清单中确认并移除仅由增量新增且未被用户改动的文件，再用 `task m10:update` 恢复原文件。不要清空用户目录或覆盖设备配置。
+
+#### Chromium 硬件解码
+
+Chromium 159.0.8154.112 复用 M10 的 Wayland、ANGLE、Dawn 与沙箱配置。私有构建启用 proprietary_codecs 和 Chrome FFmpeg 配置，关闭 OpenH264 编码及 HLS demuxer。Xe 8086:64a0 使用 libva 2.24.1 的 DRM 后端、Intel GmmLib 22.10.2、iHD 26.4.3。驱动关闭 X11、非自由内核和 VDEnc，显式启用 Lunar Lake，未添加媒体服务。浏览器保留上游软件回退能力。VA-API 及 CDP 均列出 HEVC Main/Main10，未播放 HEVC 样本。
+
+#### 电源
+
+- `power status` 显示 AC0、BAT0、估计时间、实际 CPU 策略、亮度和合盖状态。按当前能量与瞬时功率估计，零功率或未充放电时显示 unavailable。
+- 管理员使用 `power performance`、`power balanced`、`power powersave` 切换当前电源策略。可加 `ac` 或 `battery` 配置指定电源，如 `power balanced ac`。配置存入 `/var/lib/power`，开机和插拔时由短时服务应用。AC 默认 balanced，电池默认 powersave。
+- 三种策略对应 intel_pstate 的 governor / EPP 组合 `performance / performance`、`powersave / balance_performance`、`powersave / power`。普通用户可在 Niri 内用 `power brightness 50` 或亮度键调光。百分比范围 1–100，状态保存在 `$XDG_STATE_HOME/power/brightness`，默认位于 `~/.local/state`。
+- 电池供电时定时器每两分钟检查一次，电量不高于 15% 时记录警告并播放一次提示音。logind 保留按键与盖子检测，关闭自动挂起和关机动作。未开放 `power suspend`。
+
+#### Terminal
+
+- Super+Enter 新建窗口。Alt+E 打开文件管理器，Ctrl+T 在当前目录启动独立终端。也可运行 `terminal [DIRECTORY]`，省略目录时进入用户主目录。Zed 内置终端仍可用。
+- Ctrl+Space 切换拼音，拖动选择，Ctrl+Shift+C/V 复制粘贴，Shift+PageUp/PageDown 回溯，Shift+End 返回底部。Ctrl+=、Ctrl+-、Ctrl+0 调整或恢复字号。
+- `$XDG_CONFIG_HOME/terminal/config.json` 默认为 `~/.config/terminal/config.json`，可写 `{"font_size":16,"scrollback":10000}`。每个窗口独立启动 Nushell，Niri 负责窗口布局。
+- alacritty_terminal 0.26 负责 VT 和 Linux PTY，winit 0.30.13 仅用 Wayland，wgpu 30.0.2 仅用 Vulkan。ab_glyph 复用 DejaVu Sans Mono 和 Noto Sans SC，按需上传字形并更新变化的行，smithay-clipboard 提供 Wayland 剪贴板。
+
+
+#### 2026-12-29 集成记录
+
+7945HX 并行增量构建，M11 从复制缓存到完成约 37 分钟，其中 Chromium 34 分 2 秒、iHD 9 分 20 秒。M12 编译 0.55 秒，M13 首编依赖 49 秒、应用增量 14 秒。打包与审计 8.5 秒。未重编内核、Mesa、Zed 和 SDK。未测缓存命中率。
+
+| 指标（字节） | M10 | M11–M13 | 增量 |
+| --- | ---: | ---: | ---: |
+| root.tar.zst | 542,003,778 | 548,907,353 | 6,903,575 |
+| 根树（du -sb，逻辑大小） | 1,576,590,223 | 1,595,033,153 | 18,442,930 |
+| UKI | 7,378,432 | 7,378,432 | 0 |
+
+新归档 SHA-256 为 `e0e39f6ff26d883075161a1865cafd61b64093ef6fd4269580c17f096de7ff7e`。校验安装的 15 个文件和 2 个链接，p1 只读，未写启动变量。BootNext 重启一次后 BootCurrent 为 0001，Wi-Fi、SSH、Niri、音频和 Zed 恢复，systemd 无失败单元。验收后桌面空闲快照 MemTotal 32,352,680 KiB，MemAvailable 30,618,316 KiB。静态检查 240 个用户态 ELF 和 17 个固件文件，BusyBox 为 root:root 0755，仅原 D-Bus helper 有特殊权限。禁用依赖未见落地或加载，保留 M10 已记录的软件 ICD 名称字符串。
+
+使用 FFmpeg 生成 4 秒、24 fps 运动色块和双声道音频，短时采样如下。三者 CDP 均报告 `VaapiVideoDecoder`、平台解码和 0 丢帧。两次截图颜色变化，音频解码字节增长，Chromium 打开 pcmC0D2p 且四个功放均 active。
+
+| 视频与音频 | 采样呈现帧 | Xe drm-cycles-vcs 增量 | 新 DMA-BUF |
+| --- | ---: | ---: | ---: |
+| 1080p H.264 High / AAC | 45 | 3,483,662 | 21 |
+| 1080p VP9 Profile 0 / Opus | 44 | 1,807,298 | 21 |
+| 2160p AV1 Main / Opus | 46 | 3,664,509 | 23 |
+
+GPU 进程加载 iHD、libva-drm、GmmLib 和 Gallium。三个帧池均报告 No ImageProcessor needed，符合 VA-API 解码输出经 DMA-BUF 供 GPU 合成的路径。未逐级跟踪驱动内部拷贝。WebGL2 与 WebGPU 动态 Canvas 在缩放至 480 像素宽的 Niri 截图中中心分别从 212.5 移至 297.5、282 移至 218.5。Intel 非回退适配器、seccomp、NoNewPrivs 及 renderer 命名空间通过。Zed 显示 Codex ACP 的密钥和 ChatGPT 登录选项，独立协议检查返回 -32000，未登录账号。
+
+真机 AC 在线，BAT0 为 100%、67.38 Wh、未充电。8 个策略三模式回读通过，重载已保存策略后恢复 balanced。普通用户亮度 400 → 380 → 400，恢复 380 后回到 400。logind 监视电源键及盖子且动作均为 ignore。临时 uinput 触发终端快捷键，终端以普通用户启动 Nu，使用 Wayland/ANV 并持有 Intel 渲染节点。拼音候选、提交和剪贴板经管道得到 `你好 M13CLIP M13CLIP`。彩色滚动回溯、交互列表、PTY 90×39 → 78×35 → 101×35、文件管理器目录、多窗口和退出回收通过。测试模块已卸载。
+
+本次集成入口在 Zed 窗口定位处中断，修复隔离配置及精简系统的验收脚本后分项完成，未重跑整套。M10 缺少 PCM 子流 procfs 状态，改用设备描述符与 SoundWire 功放状态。屏幕及扬声器的现场观感、实际拔插和低电触发未验证。
 
 ### M10 Zenbook S 14
 
