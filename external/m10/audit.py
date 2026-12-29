@@ -10,7 +10,8 @@ import sys
 from process import FORBIDDEN, SOFTWARE
 
 root = Path(sys.argv[1])
-ux = sys.argv[2:] == ["--ux"]
+ux17 = sys.argv[2:] == ["--ux17"]
+ux = ux17 or sys.argv[2:] == ["--ux"]
 base = json.loads((root.parents[2] / "m8/images/audit.json").read_text())
 if base["errors"] or base["sha256"] != "ca59074c040f5a20f2f670c0b924c0e314021991cb14a74ff87a6e9d7181734a":
     sys.exit("Unverified M8 baseline")
@@ -41,7 +42,9 @@ for path in root.rglob("*"):
         errors.append(name)
     data = path.read_bytes()
     if name in base["pinned_binaries"] or name in {"/usr/bin/audio", "/usr/bin/brightness", "/usr/bin/zed",
-                                                  "/usr/bin/power", "/usr/bin/terminal", "/usr/bin/files"}:
+                                                  "/usr/bin/power", "/usr/bin/terminal", "/usr/bin/files",
+                                                  "/usr/bin/player", "/usr/bin/panel", "/usr/bin/power-idle",
+                                                  "/usr/bin/panel-control", "/usr/bin/os"}:
         digests[name] = hashlib.sha256(data).hexdigest()
     if path.name in {"wpa_supplicant.conf", "operator.pub", "authorized_keys", "auth.json"} or re.search(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32}", data):
         errors.append(name)
@@ -130,6 +133,14 @@ if ux:
     busybox = (root / "usr/bin/busybox").stat()
     if busybox.st_uid or busybox.st_gid or busybox.st_mode & 0o7777 != 0o755:
         errors.append("BusyBox permissions")
+if ux17:
+    target.update({"player": "M14", "ffmpeg": "9.0.3", "panel": "M15", "power": "M16", "os": "M17"})
+    for program in ("player", "panel", "panel-control", "power", "power-idle", "os"):
+        if "/usr/bin/" + program not in elf:
+            errors.append(program)
+    for dep in ("libva.so.2", "libva-drm.so.2", "libasound.so.2"):
+        if dep not in elf.get("/usr/bin/player", []):
+            errors.append("player: " + dep)
 if errors:
     sys.exit(str(errors[:20]))
 print(json.dumps(dict(base=base["sha256"], target=target,
