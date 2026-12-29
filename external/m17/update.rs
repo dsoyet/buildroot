@@ -494,7 +494,34 @@ fn apply(old: &Release, new: &Release, state: &str) -> Result {
     Ok(())
 }
 
+// Both CS64 and the local installer must claim this directory before
+// checking mounts. A killed installer leaves the guard for inspection.
+const DEPLOY: &str = "/run/ux-deploy";
+struct Deployment;
+
+impl Deployment {
+    fn claim() -> Result<Self> {
+        fs::DirBuilder::new().mode(0o700).create(DEPLOY)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for Deployment {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir(DEPLOY) {
+            eprintln!("Check {DEPLOY}: {e}");
+        }
+    }
+}
+
 pub fn install(input: Option<(&str, &str, Option<&str>)>) -> Result {
+    let _deploy = if matches!(input, Some((_, _, None))) {
+        // The CS64 controller holds the directory throughout adoption.
+        check(Path::new(DEPLOY).is_dir(), "Missing deployment guard")?;
+        None
+    } else {
+        Some(Deployment::claim()?)
+    };
     let lock = OpenOptions::new()
         .write(true)
         .create(true)
@@ -502,10 +529,6 @@ pub fn install(input: Option<(&str, &str, Option<&str>)>) -> Result {
         .mode(0o600)
         .open("/run/ux.lock")?;
     lock.try_lock().map_err(|_| "Update already in progress")?;
-    check(
-        input.is_some_and(|(_, _, rev)| rev.is_none()) || !Path::new("/run/ux-deploy").exists(),
-        "CS64 deployment in progress",
-    )?;
     let _boot = target()?;
     if !Path::new(STORE).try_exists()? {
         fs::DirBuilder::new().mode(0o700).create(STORE)?;
@@ -544,7 +567,7 @@ pub fn install(input: Option<(&str, &str, Option<&str>)>) -> Result {
         let previous = if state.try_exists()? {
             let line = read(&state)?;
             let (_, id, prev) = ids(&line)?;
-            if id == current {
+            if id == current || parse(&checked(object(id), id)?)?.files == initial.files {
                 prev.to_owned()
             } else {
                 id.to_owned()
@@ -613,13 +636,9 @@ fn ids(line: &str) -> Result<(&str, &str, &str)> {
 
 // Only an explicit operator command may arm the existing, measured firmware entry.
 pub fn boot_next() -> Result {
-    let lock = File::open("/run/ux.lock")?;
-    lock.try_lock()?;
+    let _deploy = Deployment::claim()?;
     let _boot = target()?;
-    check(
-        !object("pending").exists() && !Path::new("/run/ux-deploy").exists(),
-        "Incomplete deployment",
-    )?;
+    check(!object("pending").try_exists()?, "Incomplete deployment")?;
     let state = read(object("state"))?;
     let (_, current, _) = ids(&state)?;
     let data = checked(object(current), current)?;

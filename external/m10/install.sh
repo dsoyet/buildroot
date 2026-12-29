@@ -11,7 +11,7 @@ mkdir tree system efi
 zstd -dc root.tar.zst | tar -C tree --acls --xattrs --xattrs-include='*' --numeric-owner -xpf -
 mount -t ext4 "/dev/disk/by-partuuid/$root" system
 trap 'if mountpoint -q system/dev; then umount system/dev; fi; if mountpoint -q efi; then umount efi; fi; umount system' EXIT
-mount -t vfat -o umask=0077 "/dev/disk/by-partuuid/$esp" efi
+mount -t vfat -o ro,umask=0077,nosuid,nodev,noexec "/dev/disk/by-partuuid/$esp" efi
 dir=efi/EFI/Linux
 file=$dir/buildroot.efi
 entry() {
@@ -26,6 +26,12 @@ case "$1" in
         ;;
     update)
         test -s "$file"
+        # The UX17 Live recovery archive is a root-only overlay. A changed
+        # UKI must go through the paired module/UKI transaction instead.
+        if [[ -e ux.manifest ]]; then
+            cmp buildroot.efi "$file"
+            test "$(entry)" = 0001
+        fi
         grep -qx ID=buildroot system/usr/lib/os-release
         test -s system/etc/ssh/ssh_host_ed25519_key
         test -s system/etc/wpa_supplicant.conf
@@ -51,15 +57,19 @@ mount --bind /dev system/dev
 chroot system /usr/bin/sshd -t
 chroot system /usr/bin/niri validate --config /etc/niri.kdl
 umount system/dev
-mkdir -p "$dir"
-if [[ -f $file ]]; then
-    cp "$file" "$dir/.buildroot-previous.tmp"
-    cmp "$file" "$dir/.buildroot-previous.tmp"
-    mv -f "$dir/.buildroot-previous.tmp" "$dir/buildroot-previous.efi"
+if ! cmp -s buildroot.efi "$file"; then
+    test ! -e ux.manifest
+    mount -o remount,rw,umask=0077,nosuid,nodev,noexec efi
+    mkdir -p "$dir"
+    if [[ -f $file ]]; then
+        cp "$file" "$dir/.buildroot-previous.tmp"
+        cmp "$file" "$dir/.buildroot-previous.tmp"
+        mv -f "$dir/.buildroot-previous.tmp" "$dir/buildroot-previous.efi"
+    fi
+    cp buildroot.efi "$dir/.buildroot.tmp"
+    cmp buildroot.efi "$dir/.buildroot.tmp"
+    mv -f "$dir/.buildroot.tmp" "$file"
 fi
-cp buildroot.efi "$dir/.buildroot.tmp"
-cmp buildroot.efi "$dir/.buildroot.tmp"
-mv -f "$dir/.buildroot.tmp" "$file"
 sync
 sha256sum "$file"
 cmp buildroot.efi "$file"

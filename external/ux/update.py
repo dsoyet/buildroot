@@ -36,12 +36,21 @@ def update(out):
     if revision != subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip():
         raise ValueError("Package the current Git revision first")
     if (m10.DIST / "buildroot.efi").read_bytes() != (out / "buildroot.efi").read_bytes():
-        raise ValueError("Kernel changes require the Live installer")
+        raise ValueError("Kernel changes require a paired module and UKI release")
     changes = json.loads((out / "changes.json").read_bytes())
     receipt = out / "deployed.json"
     prior = json.loads(receipt.read_bytes()) if receipt.exists() else {}
     if prior.keys() - changes.keys():
         raise ValueError("Check obsolete files before updating")
+    run("umask 077; mkdir /run/ux-deploy")
+    try:
+        deploy(out, manifest, changes, prior)
+        receipt.write_bytes((out / "changes.json").read_bytes())
+    finally:
+        run("nu -n -c 'rm /run/ux-deploy'")
+
+
+def deploy(out, manifest, changes, prior):
     run(Path(__file__).with_name("check.sh").read_text() + """
 systemctl is-active niri wifi sshd
 sshd -t
@@ -83,13 +92,16 @@ nu -n -c 'if (sys disks | where mount == / | first | get free) < 2gb { error mak
             commands += [f"test ! -L {dest}", f'case "$(hash {dest})" in {expect}|{digest}) ;; *) echo "Modified {dest}"; exit 1;; esac']
         else:
             commands.append(f'if ! ( {absent} ); then test ! -L {dest}; test "$(hash {dest})" = {digest}; fi')
+        if prior.get(name) == item:
+            commands += [f"test ! -L {dest}", f'test "$(hash {dest})" = {digest}']
+            continue
         paths[name] = stage
         commands += [f'test "$(hash {stage})" = {digest}', f"chmod {mode:o} {stage}"]
         if name == "etc/niri.kdl":
             commands.append(f"niri validate --config {stage}")
         replace.append(f'if ! test -f {dest} || test "$(hash {dest})" != {digest}; then mv -f {stage} {dest}; fi')
         verify.append(f'test "$(hash {dest})" = {digest}')
-    run(f"umask 077; mkdir /run/ux-deploy; mkdir {folder}")
+    run(f"umask 077; mkdir {folder}")
     try:
         with manifest.open("rb") as f:
             upload(f, folder + "/manifest")
@@ -133,13 +145,10 @@ for app in panel power-idle; do
             -E NIRI_SOCKET=$(echo /run/user/1000/niri*.sock) niri msg action spawn -- "/usr/bin/$app"
     fi
 done""")
-        receipt.write_bytes((out / "changes.json").read_bytes())
         run(f"rm -rf {folder}")
     except BaseException:
         print(f"Stopped. Inspect {folder} and /var/lib/ux before retrying.", flush=True)
         raise
-    finally:
-        run("nu -n -c 'rm /run/ux-deploy'")
 
 
 def reconnect(folder):
