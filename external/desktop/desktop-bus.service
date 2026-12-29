@@ -1,0 +1,10 @@
+[Unit]
+Description=Desktop session bus
+PartOf=niri.service
+
+[Service]
+User=desktop
+RuntimeDirectory=desktop-bus
+RuntimeDirectoryMode=0700
+Type=notify
+ExecStart=/usr/bin/dbus-daemon --session --nofork --nopidfile --address=unix:path=/run/desktop-bus/bus

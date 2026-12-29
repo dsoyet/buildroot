@@ -34,15 +34,15 @@ def build():
     ]), input=inputs.getvalue())
 
 
-def export():
-    DEST.mkdir(exist_ok=True, parents=True)
-    command = remote.inside("cd m52/images; sha256sum " + " ".join(IMAGES))
+def export(stage='m52', dest=DEST):
+    dest.mkdir(exist_ok=True, parents=True)
+    command = remote.inside(f"cd {stage}/images; sha256sum " + " ".join(IMAGES))
     hashes = dict(line.split()[::-1] for line in remote.ssh(
         command, capture_output=True, text=True).stdout.splitlines())
-    with tempfile.TemporaryDirectory(dir=DEST) as tmp:
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
         for name in IMAGES:
             path = Path(tmp, name)
-            command = remote.inside("m51/host/bin/zstd -1 -qc m52/images/" + name)
+            command = remote.inside(f"m51/host/bin/zstd -1 -qc {stage}/images/" + name)
             with subprocess.Popen([*remote.SSH, command], stdout=subprocess.PIPE) as p:
                 with zstd.open(p.stdout) as stream, path.open("wb") as output:
                     shutil.copyfileobj(stream, output, 1024 * 1024)
@@ -53,7 +53,7 @@ def export():
                     raise RuntimeError(f"SHA-256 mismatch for {name}")
             print(name, hashes[name], flush=True)
         for name in IMAGES:
-            Path(tmp, name).replace(DEST / name)
+            Path(tmp, name).replace(dest / name)
 
 
 if __name__ == "__main__":

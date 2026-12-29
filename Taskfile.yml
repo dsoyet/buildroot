@@ -4,6 +4,7 @@ vars:
   STAGE: m1
   OUT: '{{if eq .STAGE "m0"}}output{{else}}{{.STAGE}}{{end}}'
   DEST: '{{if eq .STAGE "m0"}}dist/m23/m0{{else if or (hasPrefix "m2" .STAGE) (eq .STAGE "m3") (eq .STAGE "m4") (eq .STAGE "m51")}}dist/{{.STAGE}}{{else}}dist{{end}}'
+  PIPELINE: '{{if or (eq .STAGE "m6") (eq .STAGE "m7") (eq .STAGE "m8")}}desktop{{else}}local{{end}}'
   VM: smolvm machine exec --name buildroot
   HOME_DIR: /storage/brhello
   USER_EXEC: '{{.VM}} -u brhello -e HOME={{.HOME_DIR}} -w {{.HOME_DIR}} --timeout 12h --'
@@ -31,6 +32,10 @@ tasks:
     cmds:
       - '{{.USER_EXEC}} bash external/m51/prepare.sh'
   build:
+    cmds:
+      - task: '{{.PIPELINE}}:build'
+  local:build:
+    internal: true
     deps: [sync]
     cmds:
       - if [ "{{.STAGE}}" = m3 ]; then {{.USER_EXEC}} bash external/zed/build.sh; else {{.USER_EXEC}} bash run.sh {{.STAGE}}; fi
@@ -39,6 +44,10 @@ tasks:
       - smolvm machine cp --uid 1000 --gid 1000 audit.py buildroot:{{.HOME_DIR}}/audit.py
       - '{{.USER_EXEC}} python3 audit.py {{.STAGE}}'
   export:
+    cmds:
+      - task: '{{.PIPELINE}}:export'
+  local:export:
+    internal: true
     cmds:
       - task audit STAGE={{.STAGE}}
       - mkdir -p {{.DEST}}
@@ -101,6 +110,30 @@ tasks:
   run:
     cmds:
       - task: m52:run
+  desktop:build:
+    internal: true
+    cmds:
+      - uv run --no-project --python 3.15 python stages.py build {{.STAGE}}
+  desktop:export:
+    internal: true
+    cmds:
+      - uv run --no-project --python 3.15 python stages.py export {{.STAGE}}
+  m6:run:
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m6, RAM: 8192M}
+  m7:run:
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m7, RAM: 8192M}
+  m8:run:
+    cmds:
+      - task: desktop:run
+        vars: {VERSION: m8, RAM: 8192M}
+  m8:test:
+    cmds:
+      - cd dist/m8 && uv run --no-project python ../../winq.py --native --check
+      - uv run --no-project --python 3.13 --with pyaudiowpatch==0.2.12.9 python -X utf8 smoke.py
   m52:guest:
     cmds:
       - uv run --no-project --python 3.15 python m52-guest.py
@@ -143,19 +176,21 @@ tasks:
     internal: true
     dir: dist/{{.VERSION}}
     vars:
-      RUNTIME: '{{if eq .VERSION "m52"}}winq-v27-native-min{{else}}winq-11.2.0{{end}}'
-      BACKEND: '{{if eq .VERSION "m52"}}win32-vulkan{{else}}sdl,gl=on{{end}}'
+      NATIVE: '{{or (eq .VERSION "m52") (eq .VERSION "m6") (eq .VERSION "m7") (eq .VERSION "m8")}}'
+      RUNTIME: '{{if ne .NATIVE "false"}}winq-v27-native-min{{else}}winq-11.2.0{{end}}'
+      BACKEND: '{{if ne .NATIVE "false"}}win32-vulkan{{else}}sdl,gl=on{{end}}'
     cmds:
-      - uv run --no-project python ../../winq.py --check {{if eq .VERSION "m52"}}--native{{end}}
+      - uv run --no-project python ../../winq.py --check {{if ne .NATIVE "false"}}--native{{end}}
       - if [ ! -e home.ext4 ]; then cp -n empty-home.ext4 home.ext4; fi
       - >-
-        {{if eq .VERSION "m52"}}unset WINQ_BLOB_VK WINQ_BLOB_GL WINQ_SAMPLE &&{{end}}
+        {{if ne .NATIVE "false"}}unset WINQ_BLOB_VK WINQ_BLOB_GL WINQ_SAMPLE &&{{end}}
         ../tools/{{.RUNTIME}}/qemu-system-x86_64.exe
-        -accel whpx{{if eq .VERSION "m52"}},kernel-irqchip=off -smp 4{{end}}
+        -accel whpx{{if ne .NATIVE "false"}},kernel-irqchip=off -smp 4{{end}}
         -cpu host -machine q35 -m {{.RAM}} -vga none
         -device virtio-vga-gl,blob=on,hostmem=1G,venus=on,xres=1280,yres=800
         -display {{.BACKEND}} -monitor none -serial stdio
         -nic user,model=virtio-net-pci,ipv6=off
+        {{if eq .VERSION "m8"}}-audiodev dsound,id=snd,out.frequency=48000 -device ich9-intel-hda -device hda-output,audiodev=snd{{end}}
         -kernel bzImage
         -drive file=rootfs.ext2,format=raw,if=virtio,snapshot=on
         -drive file=home.ext4,format=raw,if=virtio

@@ -8,10 +8,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-if len(sys.argv) != 2 or sys.argv[1] not in {"m0", "m1", "m2", "m22", "m3", "m4", "m51", "m52"}:
+stages = ("m6", "m7", "m8")
+if len(sys.argv) != 2 or sys.argv[1] not in {"m0", "m1", "m2", "m22", "m3", "m4", "m51", "m52", *stages}:
     sys.exit("Unsupported image stage. Refusing to audit a different image.")
 
-m52 = sys.argv[1] == "m52"
+stage = sys.argv[1]
+audio = stage == "m8"
+m52 = stage in stages or stage == "m52"
 m51 = m52 or sys.argv[1] == "m51"
 m4 = m51 or sys.argv[1] == "m4"
 editor = m4 or sys.argv[1:] == ["m3"]
@@ -19,7 +22,7 @@ desktop = editor or sys.argv[1:] == ["m22"]
 m2 = desktop or sys.argv[1:] == ["m2"]
 m0 = sys.argv[1:] == ["m0"]
 out = Path("output" if m0 else "m51" if m51 else sys.argv[1] if m4 else "m22" if desktop else "m2" if m2 else "m1").resolve()
-images = (Path("m52").resolve() if m52 else Path("m3").resolve() if editor and not m4 else out) / "images"
+images = (Path(stage).resolve() if m52 else Path("m3").resolve() if editor and not m4 else out) / "images"
 image = images / "rootfs.ext2"
 packages = json.loads((images / "packages.json").read_text())
 target = {k: v.get("version") for k, v in packages.items() if v["type"] == "target"}
@@ -57,15 +60,19 @@ if m51:
     from external.m51.process import FORBIDDEN, SOFTWARE
 
     target["chromium"] = "159.0.8154.112"
-    src = out / ("chromium-" + target["chromium"])
+    meta = Path("desktop") if audio else out
+    src = meta / ("chromium" if audio else "chromium-" + target["chromium"])
     chromium = src / "out/m51"
     prefix = "/usr/lib/chromium/"
     binaries = ("chrome", "chrome_crashpad_handler", "libEGL.so", "libGLESv2.so")
-    gn_args = (out / "effective-args.txt").read_text().splitlines()
-    graph = (out / "deps.txt").read_text().splitlines()
-    libraries = (out / "libs.txt").read_text().splitlines()
-    runtime = (out / "runtime.txt").read_text().splitlines()
+    gn_args = (meta / "effective-args.txt").read_text().splitlines()
+    graph = (meta / "deps.txt").read_text().splitlines()
+    libraries = (meta / "libs.txt").read_text().splitlines()
+    runtime = (meta / "runtime.txt").read_text().splitlines()
     expected = Path("external/m51/args.gn").read_text()
+    if audio:
+        expected = expected.replace("use_alsa = false", "use_alsa = true")
+        bad = re.compile(bad.pattern.replace("|asound|", "|").replace("|alsa|", "|"), re.I)
     if (chromium / "args.gn").read_text() != expected:
         errors.append("GN input differs from the project configuration")
     flags = {s.split("#", 1)[0].strip() for s in expected.splitlines()} - {""}
@@ -161,6 +168,9 @@ if desktop:
         tree += ztree
         if not re.search(r"^gpui_linux .*\bwayland\b", ztree, re.M) or not re.search(r"^wgpu-hal .*\bvulkan\b", ztree, re.M):
             errors.append("Missing Wayland or Vulkan backend")
+    if stage in stages:
+        for component in stages[:min(stages.index(stage)+1, 2)]:
+            tree += Path(component, "target.tree").read_text()
     forbidden = {"x11", "x11-dl", "x11rb", "xwayland", "pipewire", "glib", "pango", "cairo-rs"}
     errors.extend(sorted(forbidden.intersection(line.split()[0] for line in tree.splitlines())))
 crates = sorted(set(line.split()[0] for line in tree.splitlines()))
@@ -173,8 +183,13 @@ if not m0:
         errors.append("Forbidden Meson feature")
     if features["systemd"]["xdg-autostart"]:
         errors.append("Unexpected desktop autostart")
-    kernel = (out / "build/linux-6.18.7/.config").read_text()
-    errors.extend(re.findall(r"^CONFIG_(?:SOUND|BT|WLAN)=[ym]", kernel, re.M))
+    kernel = (Path("m8/kernel.config") if audio else out / "build/linux-6.18.7/.config").read_text()
+    errors.extend(re.findall(r"^CONFIG_(?:BT|WLAN)=[ym]", kernel, re.M))
+    if audio:
+        if "CONFIG_SND_HDA_INTEL=y" not in kernel.splitlines():
+            errors.append("Missing HDA")
+    elif re.search(r"^CONFIG_SOUND=[ym]", kernel, re.M):
+        errors.append("Unexpected audio")
     if m51:
         required = ("USER_NS", "PID_NS", "NET_NS", "SECCOMP", "SECCOMP_FILTER", "SHMEM",
                     "PROC_PAGE_MONITOR", "VIRTIO_CONSOLE")
@@ -288,8 +303,23 @@ with tempfile.TemporaryDirectory(dir=out) as d:
         for lib in re.findall(rb"(?<![\w-])lib[\w+.-]+\.so(?:\.[0-9]+)*\x00", data):
             modules.add(lib[:-1].decode())
 
+    if audio:
+        # The Chromium sysroot has a full ALSA. A matching target SONAME
+        # alone does not establish that the stripped plugin set is usable.
+        def alsa_symbols(name, option):
+            lines = subprocess.check_output(["nm", "-D", option, root / name], text=True)
+            return {line.split()[-1].replace("@@", "@") for line in lines.splitlines()
+                    if " snd_" in line}
+
+        available = alsa_symbols("usr/lib/libasound.so.2", "--defined-only")
+        for client in ("usr/lib/chromium/chrome", "usr/bin/audio"):
+            missing = alsa_symbols(client, "--undefined-only") - available
+            errors.extend(f"{client} missing {symbol}" for symbol in sorted(missing))
+
     # rdump can lose mode bits and xattrs. Inspect the on-disk inodes directly.
+    additions = json.loads((images / "overlay.json").read_text()) if stage in stages else {}
     regular = sorted(name for name in files if name not in links and (root / name[1:]).is_file())
+    errors.extend(f"Missing overlay file: {name}" for name in additions.keys() - set(regular))
     stats = subprocess.run([out / "host/sbin/debugfs", "-f", "-", image],
                            input="".join(f'stat "{name}"\n' for name in regular),
                            text=True, capture_output=True, check=True)
@@ -300,6 +330,11 @@ with tempfile.TemporaryDirectory(dir=out) as d:
     for name, record in zip(regular, records):
         mode = int(re.search(r"Mode:\s+([0-7]+)", record)[1], 8)
         uid, gid = map(int, re.search(r"User:\s+(\d+)\s+Group:\s+(\d+)", record).groups())
+        if stage in stages and name in additions:
+            if uid or gid or mode != additions[name]["mode"]:
+                errors.append(f"Overlay permission mismatch: {name}")
+            if hashlib.file_digest((root / name[1:]).open("rb"), "sha256").hexdigest() != additions[name]["sha256"]:
+                errors.append(f"Overlay mismatch: {name}")
         if m51 and name.startswith(prefix):
             chromium_modes[name] = [oct(mode), uid, gid]
             executable = Path(name).name in {"chrome", "chrome_crashpad_handler"}
@@ -365,7 +400,10 @@ for name in elf.keys() - checked:
 errors.extend(m for m in modules if bad.match(m))
 if m51:
     errors.extend(f"Forbidden module: {m}" for m in modules if FORBIDDEN.match(m))
-    if resolve("/usr/bin/chromium") != prefix + "chrome":
+    if audio:
+        if "libasound.so.2" not in elf[prefix + "chrome"]["needed"]:
+            errors.append("Missing Chromium ALSA backend")
+    elif resolve("/usr/bin/chromium") != prefix + "chrome":
         errors.append("Invalid Chromium entry point")
     if len(icds) != 1 or not all(Path(icd["library_path"]).name == "libvulkan_virtio.so" for icd in icds.values()):
         errors.append(f"Unexpected Vulkan ICD configuration: {icds}")
@@ -419,6 +457,9 @@ if m4:
                    "/usr/bin/codex-resources/bwrap": "bwrap",
                    "/etc/ssl/certs/ca-certificates.crt": "ca-certificates"})
     totals = {}
+    if stage in stages:
+        owners.update({name: item["owner"] for name, item in additions.items()})
+        report["overlay"] = additions
     for name, size in sizes.items():
         owner = "chromium" if m51 and name.startswith(prefix) else owners.get(name, "other")
         totals[owner] = totals.get(owner, 0) + size
