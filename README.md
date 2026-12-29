@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- M6–M8 核心验收通过。运行集成镜像用 `task m8:run`，默认 `task run` 仍指向稳定的 M5.2。
+
 - M5.2 默认使用 Core V2.7 单窗口 Win32 Vulkan 后端。原生 Wayland Chromium 的 WebGPU 动态 Canvas、硬件 WebGL2、计算读回与宿主窗口实际呈现已通过。使用 `task run` 或 `task m52:run`。
 - M0–M2.2：最小系统与 Niri 会话已通过验收。
 - M2.3：已修复 Linux Venus 默认 DMA-BUF 呈现和窗口销毁死锁，未使用 wl_shm 回退；Win32 PBO 路径仍包含一次 GPU 拷贝。
@@ -13,6 +15,65 @@
 - M4 无账号回归已通过。ChatGPT 认证、真实模型响应、Agent 文件修改与构建测试、认证持久化待用户手动验证。
 
 ## 构建与验收
+
+### M6–M8 增量桌面
+
+构建入口使用现有 7945HX Debian 节点。需要已完成的 M5.2 根盘（下表 SHA-256）、M5.1 源码与 Ninja 输出、M3 Rust、M4 依赖清单和现有 SDK。先按 M5.2 部署经校验的 native-min。以下命令在 Windows 项目根目录运行。
+
+```powershell
+task build STAGE=m8 BUILDER=remote
+task export STAGE=m8
+task m8:run
+# 关闭交互 VM 后，在 CS64 上验收。需要 ffmpeg 与可用的 Windows 默认输出设备。
+task m8:test
+```
+
+将阶段换成 `m6` 或 `m7` 可分别构建、导出和运行累计镜像。远端每个模块使用独立目录，复用已固定 SDK。打包只修改 M5.2 副本，逐文件比对安装内容、属主与模式，复查 ELF、Rust 依赖树、GN、内核和特殊权限。导出校验 SHA-256。每个 `dist/<阶段>/home.ext4` 首次运行从空盘创建，后续保留 Zed、Chromium、配置和工作文件。测试仅用空盘及根盘快照，CDP 只连接测试用 virtio 管道。
+
+**拼音**　Niri 26.04 与 Smithay 已具备 text-input-v3、input-method-v2 及 virtual-keyboard。Zed GPUI 和 Chromium 159 默认可用 v3。输入法通过键盘抓取处理组合，用虚拟键盘转交未消费的按键。候选使用输入法弹窗、Wayland EGL、OpenGL ES 3 与 Noto Sans SC。复用 [Inputx Pinyin 1.4.0](https://docs.rs/crate/inputx-pinyin/1.4.0) 的内嵌词库、组合与学习功能，关闭额外预测。词库和字体授权随镜像安装至 `/usr/share/licenses/pinyin`。
+
+- 默认英文。Ctrl+Space 切换，数字 1–5 或空格选词，PageUp/PageDown 或减号和等号翻页。退格修改，Enter 保留原拼音，Esc 取消。
+- 模式保存在 `~/.config/pinyin/mode`，个人选词记录在 `~/.local/share/pinyin/ranking.tsv`，遵循 XDG 覆盖。
+
+**文件**　Alt+E 或 `files [目录]` 启动。egui/winit 只启用 Wayland，wgpu 只使用 Vulkan，固定并裁剪 wgpu-hal 30.0.2 的 Xlib/XCB 表面代码。原有 dbus-daemon 以 desktop 用户在私有运行目录提供会话总线。Niri 启动 `files --portal`，响应 FileChooser v3 的 OpenFile、SaveFile、Request.Close 和定向 Response。按调用方提供的 Wayland 句柄关联父窗。只支持同用户本地 URI，不授予额外文件权限，不支持需要 Documents Portal 导出的沙箱客户端。
+
+| 按键 | 操作 |
+| --- | --- |
+| ↑ ↓、Enter、Backspace、Ctrl+L | 导航、打开、上级目录、输入路径 |
+| Space、Ctrl+Enter、Tab、Esc | 标记、确认多选或当前目录、切换过滤、取消 |
+| Ctrl+H、F5 | 切换隐藏项、刷新。显示偏好保存在 XDG 配置目录的 `files/show-hidden` |
+| Ctrl+N、Ctrl+Shift+N、F2 | 新建文件、新建目录、重命名 |
+| Ctrl+C / X / V、Delete | 内部复制、剪切、粘贴、删除。删除及覆盖需按 Y 确认 |
+| Ctrl+E、Ctrl+B、Ctrl+T | 用 Zed 打开、用 Chromium 打开 HTML、在 Zed 打开当前目录后按 Ctrl+反引号启动终端 |
+| Ctrl+S | 保存对话框编辑文件名 |
+
+路径操作拒绝跟随符号链接。复制不覆盖，移动使用同文件系统的原子无覆盖重命名。跨文件系统移动会报错。文件管理器只列出可表示的 UTF-8 名称。
+
+**音频**　Core V2.7 自带 DirectSound，使用 ich9-intel-hda 和 hda-output。Linux 6.18.7 内建 HDA Intel 与通用 codec，udev 仅把声卡控制、播放及 ALSA 计时器节点交给 desktop（0600），设备就绪后 systemd 以普通用户运行 playback-init。Chromium 在独立 Ninja 副本开启 use_alsa，保留 M5.2 补丁。上游同时启用的 Web MIDI 需要 snd_seq 和 hwdep，导致精简库缺少符号。独立分支 `m8-playback` 只从 MIDI 目标移除 ALSA 后端。审计核对实际导入的版本化 ALSA 符号。ALSA 1.2.16.1 直接连接唯一输出，不引入 PipeWire、PulseAudio 或会话管理器。Chromium 的前一音频流可能在下一个媒体元素开始播放时仍持有设备。使用同用户 dmix 共享 48 kHz 双声道输出，避免新流因设备繁忙静默。开机音量 65%，可运行 `audio status`、`audio 35`、`audio mute`、`audio unmute` 和 `audio test`。
+
+#### 构建记录
+
+以下为本次导出的 2 GiB 根盘。已用空间含元数据，来自 dumpe2fs 的块计数。镜像含打包时间，摘要标识本次产物。
+
+| 阶段 | 已用 MiB | ELF | rootfs.ext2 SHA-256 |
+| --- | ---: | ---: | --- |
+| M6 | 1477.22 | 231 | `de618ade17ac68366268223869a919a1e04e1a89df378baddeb35f09686e6299` |
+| M7 | 1492.67 | 232 | `1df414a2ab73414a4b462d1251de49824aa83bb524c63ade1d96464a7a3cdd13` |
+| M8 | 1493.39 | 234 | `ca59074c040f5a20f2f670c0b924c0e314021991cb14a74ff87a6e9d7181734a` |
+
+使用 Rust 1.100.0、各自的 Cargo.lock 和 M5.1 目标工具链。拼音含词库 5,350,336 字节，Noto Sans SC 17,773,132 字节。文件工具含 Portal 共 16,174,344 字节。直接复用 Wayland、EGL、xkbcommon、Vulkan 和会话总线实现。新增 ALSA 库、控制程序、配置及设备规则共 591,404 字节，M8 内核 7,136,256 字节。阶段明细见 `dist/<阶段>/audit.json` 和 `build.txt`。
+
+7945HX 最终增量构建及审计 53 秒，systemd 单元内存峰值 6 GiB。Chromium 已有 Ninja 缓存，首次启用 ALSA 完成 226 步，随后仅重新构建 MIDI 目标及链接。M8 浏览器载荷比 M5.2 增加 132,288 字节。实际配置与代码在 `external/m6`、`external/m7`、`external/m8` 和 `external/desktop`。镜像中未新增 setuid、setgid 或文件 capability。审计核查已激活的 Cargo 依赖，Cargo.lock 中可选平台记录不代表实际链接。
+
+#### CS64 集成验收
+
+`task m8:test` 在上述 M8 镜像单次启动中通过 11 组检查并正常关机。WHPX、host CPU、4 vCPU、8192 MiB、1280×800。登录后 Niri 启动前 MemAvailable 8,009,144 KiB。浏览器测试期间一次采样，拼音及常驻 Portal 的 PSS 分别为 33,284 和 5,820 KiB。
+
+- QMP 通过客体键盘发送拼音及数字选词。Zed 打开并保存“你好”，另存文件内容一致，Esc 取消后文件保持不变。Nushell 执行命令写出“测试”。网页字段读回“中文”，地址栏打开本地 `file:///tmp/你好.html`。四个位置都有候选截图，词频文件记录了三组选择。未用剪贴板注入。
+- Alt+E 导航到含“中文”的目录，创建、改名、复制、移动并确认删除临时文件。Chromium HTML 文件字段经原生窗口选中 `a`。早期一次运行管理器未响应按键，后续改成通过 Niri 查询焦点再操作。
+- LG ULTRAFINE 默认输出的 WASAPI 回环，48 kHz 双声道。930 Hz 原生信号在 80% 和 35% 时峰值分别为 0.09716、0.04260，静音为 0，恢复至 0.04260。HTML Audio 1210 Hz 和 VP8/Opus 视频 1570 Hz 各检出 12 个 100 ms 信号窗，视频播放 12 帧。修复前视频有帧无声且 ALSA 返回设备忙，接入 dmix 后同样的连续播放检查通过。
+- WebGPU 硬件适配器和宿主 RTX 4080 Laptop GPU 活动一致，窗口采到 8 个不同三角形位置。进程采样未见禁用库。renderer 与 GPU 通过 seccomp 和权限检查。浏览器进程的 /proc 环境未读出显示字段，使用执行前环境、实际 Wayland 套接字及 GPU 进程映射交叉核对。Chromium 音频 utility 报告 `--service-sandbox-type=none`，以普通用户运行，未添加禁用沙箱参数。
+- 证据位于 `dist/m8/smoke.json`、`smoke.log`、`processes.json`、`*-candidate.ppm`、`upload.ppm` 和 `canvas-*.ppm`。串口结束于 `reboot: Power down`。
 
 ### M5.2 无 SDL 后端与动态 Canvas
 
