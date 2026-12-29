@@ -16,17 +16,51 @@ require = media.require
 launcher = """set -e
 echo '<!doctype html><title>M16 resume</title>' > /run/m11-browser/resume.html
 env | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|MESA_VK_WSI_DEBUG|LIBGL_ALWAYS_SOFTWARE)=' > /run/m11-browser/display
-exec 3<&0 4>&1
+exec 3<>/run/m16-cdp/in 4<>/run/m16-cdp/out
 exec /usr/bin/chromium --remote-debugging-pipe --enable-automation --no-first-run \
     --user-data-dir=/run/m11-browser/profile --enable-logging=stderr \
     --vmodule=video_decoder_pipeline=2 about:blank >/dev/null
 """
-command = ("systemd-run --quiet --collect --wait --pipe --uid=desktop --unit=m11-browser "
+command = ("systemd-run --quiet --collect --uid=desktop --unit=m11-browser "
+           "-p RuntimeMaxSec=240 -p StandardError=file:/run/m16-cdp/browser.log "
            "-p RuntimeDirectory=m11-browser -p RuntimeDirectoryMode=0700 "
            "-E XDG_RUNTIME_DIR=/run/user/1000 -E WAYLAND_DISPLAY=wayland-1 "
            "-E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/desktop-bus/bus "
            "-E XKB_CONFIG_ROOT=/usr/share/xkb -E HOME=/home/desktop -E LANG=C.UTF-8 "
            "/bin/sh -c " + shlex.quote(launcher))
+
+# Remain on the private debugging pipe even if Wi-Fi tears down all SSH
+# connections. Only this ephemeral service and the test have access.
+setup = """set -eu
+mkdir -m700 /run/m16-cdp
+systemd-tmpfiles --create - <<'EOF'
+d /run/m16-cdp 0710 root desktop -
+p /run/m16-cdp/in 0600 desktop desktop -
+p /run/m16-cdp/out 0600 desktop desktop -
+EOF
+"""
+bridge = """set -eu
+cat /run/m16-cdp/out &
+reader=$!
+trap 'kill "$reader" 2>/dev/null || true; wait "$reader" || true' EXIT
+cat >/run/m16-cdp/in
+"""
+
+
+def connect():
+    return subprocess.Popen([*media.m10["ssh"], bridge], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, bufsize=0)
+
+
+def disconnect(proc):
+    proc.stdin.close()
+    try:
+        require(proc.wait(timeout=6) == 0, "CDP transport exit")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise
+    finally:
+        proc.stdout.close()
 
 
 def sandbox():
@@ -58,7 +92,9 @@ def resume(client, clip, report):
     require(client.evaluate("isSecureContext && !!navigator.gpu"), "WebGPU context")
     processes = client.call("SystemInfo.getProcessInfo")["processInfo"]
     report["gpu_before"] = next(p["id"] for p in processes if p["type"] == "GPU")
+    disconnect(client.wire.process)
     subprocess.run([sys.executable, "-u", "external/m16/test.py"], check=True)
+    client.wire.process = connect()
 
     require(client.evaluate("window.m16") == token, "Chromium document lost during suspend")
     probe = Path("external/m51/probe.js").read_text()
@@ -83,23 +119,24 @@ def main():
         clip = next(media.samples(tmp))
     require(clip[0] == "h264", clip[0])
     report = {"passed": False}
-    with (out / "browser.log").open("wb") as log, subprocess.Popen(
-            [*media.m10["ssh"], command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=log, bufsize=0) as proc:
+    media.remote(setup)
+    try:
+        media.remote(command)
+        client = media.m10["transport"]["Client"](media.MediaPipe(connect()))
         try:
-            client = media.m10["transport"]["Client"](media.MediaPipe(proc))
             resume(client, clip, report)
-            require(proc.wait(timeout=10) == 0, "Chromium exit")
-            report["passed"] = True
         finally:
-            (out / "browser.json").write_text(json.dumps(report, indent=2))
-            if proc.poll() is None:
-                proc.stdin.close()
-                try:
-                    proc.wait(timeout=6)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    media.remote("systemctl stop m11-browser")
+            if not client.wire.process.stdin.closed:
+                disconnect(client.wire.process)
+        media.wait(lambda: media.remote("test -e /run/m11-browser || echo closed").strip(),
+                   "Chromium exit")
+        report["passed"] = True
+    finally:
+        (out / "browser.json").write_text(json.dumps(report, indent=2))
+        (out / "browser.log").write_bytes(media.remote("cat /run/m16-cdp/browser.log || true"))
+        media.remote("systemctl stop m11-browser 2>/dev/null || true; "
+                     "rm -f /run/m16-cdp/in /run/m16-cdp/out /run/m16-cdp/browser.log; "
+                     "nu -n -c 'rm /run/m16-cdp'")
     print("M16 Chromium PASS")
 
 
