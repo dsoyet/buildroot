@@ -27,11 +27,11 @@ cargo install --locked --git https://github.com/dsoyet/codex --rev 1fd47be30895e
 cargo install --locked --git https://github.com/dsoyet/codex --rev 77bbf679053c76b68a5309550a5e1e25f5a94af9 --bin codex codex-cli
 
 cargo install --locked --git https://github.com/dsoyet/uv --rev 5fa93ac02c84eea0a6dd6eb672562b94d79a75a6 --no-default-features --bin uv --bin uvx uv
-uv python install 3.12 --default
+uv python install 3.12.16 --default
 
 # Native build dependencies stay with the user, outside the operating system.
 uv venv --allow-existing --python 3.12 "$HOME/.cache/deno-build"
-uv pip install --python "$HOME/.cache/deno-build/bin/python" libclang==18.1.1
+uv pip install --python "$HOME/.cache/deno-build/bin/python" "${LIBCLANG_WHEEL:-libclang==18.1.1}"
 LIBCLANG_PATH="$HOME/.cache/deno-build/lib/python3.12/site-packages/clang/native" \
 BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(gcc -print-sysroot) -I$(gcc -print-file-name=include)" \
 RUSTY_V8_ARCHIVE_SHA256=b89ed93ae31c4ba66b3660b736df2a27f8e9382dceec70126f15b6b55f56bf07 \
@@ -56,5 +56,5 @@ fi
 if ! grep -q 'path join mise\.nu' "$config/config.nu" 2>/dev/null; then
     printf '\nuse ($nu.default-config-dir | path join mise.nu)\n' >>"$config/config.nu"
 fi
-mise use -g go@latest
+mise use -g go@1.27.5
 cargo install --list
