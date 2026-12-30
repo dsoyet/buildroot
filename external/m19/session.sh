@@ -38,6 +38,11 @@ UMask=0077
 ExecStartPre=+/usr/bin/systemd-tmpfiles --create /usr/lib/desktop-storage.conf
 ExecStart=/usr/bin/mkdir -p /home/share/.cargo /home/share/.ssh /home/share/.config /home/share/.local/bin /home/share/.codex /home/share/.cache /home/share/src /home/share/files
 EOF
+if [[ $1 = ux ]]; then
+    # PARTUUID survives a reformat. Never give the legacy system tree to share.
+    sed -i '/^ExecStartPre=/i ExecStartPre=+/bin/sh -ec "test ! -e /home/share/.m18-recovery && test ! -e /home/share/etc/os-release && test ! -e /home/share/desktop/cargo"' \
+        "$units/desktop-storage.service"
+fi
 mkdir -p "$units"/{multi-user.target.wants,user@1000.service.d}
 ln -s ../desktop-storage.service "$units/multi-user.target.wants/"
 cat >"$units/user@1000.service.d/20-share.conf" <<'EOF'
