@@ -1,0 +1,24 @@
+M23 SDK sources and licenses
+
+Download sdk-sources.tar next to the two SDK archives on this Release.
+Each original source archive contains its copyright and license texts.
+release-sdk.tsv lists the upstream or Buildroot mirror URL, SHA-256 and
+license paths relative to each extracted source tree. Verify SHA256SUMS
+before unpacking. The outer tar contains original compressed files.
+
+Buildroot 2026.11 supplies the recipes and patches under package/, including
+gcc/15.3.0 and binutils/2.46.1. The GNU C Library is the exact Buildroot
+snapshot from commit c7f65355ebd788c705ef6dddd6030bab679f7791. See GCC's
+COPYING.RUNTIME for the GCC Runtime Library Exception and the Linux source
+tree for the Linux syscall note. See FFmpeg's LICENSE.md and COPYING.LGPLv2.1
+for the static decoder libraries. Original notices and individual file
+licenses apply. No warranty is provided.
+
+The repository at the commit in manifest.toml supplies the integration
+sources, configuration and packaging scripts. See build.sh, sdk.sh and
+external/hello.config for the original SDK, external/m8 and external/m11
+for ALSA and VA headers, external/m14/build.sh for FFmpeg, external/m18
+and external/m19/dev.sh for the native development tree, external/m20 and
+external/m21 for the SDK split and external/m22/{cross,user}-pack.sh for
+the final layout. These are historical source references. M23 installs
+the fixed prebuilt SDKs directly. It does not rebuild the toolchains.

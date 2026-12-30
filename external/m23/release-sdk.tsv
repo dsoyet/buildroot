@@ -1,0 +1,41 @@
+package	sha256	source	license_paths
+alsa-lib	f740db7f488255944ffd4428416ee3390a96742856916433df468c281436480e	https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.16.1.tar.bz2	COPYING aserver/COPYING
+binutils	e127a709cba24c76de8936cb7083dd768f28cd37eb010492e2f19b71eb1294e4	https://gcc.gnu.org/pub/binutils/releases/binutils-2.46.1.tar.xz	COPYING COPYING3 COPYING.LIB
+buildroot	55ca95e9c864403ebd87e346110a68d8c079644e9922cd886872674e4797d616	https://buildroot.org/downloads/buildroot-2026.11.tar.xz	COPYING
+dbus	0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2	https://sources.buildroot.net/dbus/dbus-1.16.2.tar.xz	COPYING LICENSES/AFL-2.0.txt LICENSES/AFL-2.1.txt LICENSES/GPL-2.0-or-later.txt LICENSES/LicenseRef-CMakeScripts.txt LICENSES/LicenseRef-GAP.txt LICENSES/LicenseRef-pycrypto-orig.txt LICENSES/MIT.txt LICENSES/TCL.txt
+expat	61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa	https://sources.buildroot.net/expat/expat-2.11.0.tar.xz	COPYING
+ffmpeg	ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da	https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz	LICENSE.md COPYING.LGPLv2.1
+gcc	fa59c1beef8995f27c4d71c1df227587189315d3e6faff1bb4306e61b0c530eb	https://gcc.gnu.org/pub/gcc/releases/gcc-15.3.0/gcc-15.3.0.tar.xz	COPYING COPYING3 COPYING.LIB COPYING3.LIB COPYING.RUNTIME
+glibc	5721806a1c59122cf9746a907381ebc73d32b82bf8b22a07d8345c61dd8e795f	https://sources.buildroot.net/glibc/glibc-2.44-92-gc7f65355ebd788c705ef6dddd6030bab679f7791-git4.tar.gz	COPYINGv2 COPYING.LESSERv2 COPYINGv3 LICENSES manual/fdl-1.3.texi
+gmp	a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898	https://sources.buildroot.net/gmp/gmp-6.3.0.tar.xz	COPYING.LESSERv3 COPYINGv2
+hwdata	f0c64cd7e31d70a5fb3a52e53ab50a61e74c0421a6381eaa45114eec3bde5fe7	https://sources.buildroot.net/hwdata/hwdata-0.412.tar.gz	COPYING LICENSE
+kmod	985554de49c21a58abd68c6cda2251384e1e5bb08b3b14c7f02b51f4c90c2958	https://sources.buildroot.net/kmod/kmod-34.3.tar.xz	libkmod/COPYING
+libcap	0d621e562fd932ccf67b9660fb018e468a683d7b827541df27813228c996bb11	https://sources.buildroot.net/libcap/libcap-2.78.tar.xz	License
+libcurl	8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5	https://sources.buildroot.net/libcurl/curl-8.23.0.tar.xz	COPYING
+libdisplay-info	43b180baa143e2035654759d84e2b2f5ee77d5fe817c423838c7fe59c0d68459	https://sources.buildroot.net/libdisplay-info/libdisplay-info-0.4.0.tar.xz	LICENSE
+libdrm	ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95	https://sources.buildroot.net/libdrm/libdrm-2.4.134.tar.xz	data/meson.build
+libevdev	89918ae7b7c13936e6482604a77a2bfbbb74544c5d039fde01c3fa1bdf639987	https://sources.buildroot.net/libevdev/libevdev-1.13.5.tar.xz	COPYING
+libffi	7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4	https://sources.buildroot.net/libffi/libffi-3.8.0.tar.gz	LICENSE
+libinput	01414457befc3d1c68a328ebe01eacec8e7077a4ff08e181f5659daf9f50930e	https://sources.buildroot.net/libinput/libinput-1.31.3.tar.bz2	COPYING
+libopenssl	809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03	https://sources.buildroot.net/libopenssl/openssl-3.5.10.tar.gz	LICENSE.txt
+libpthread-stubs	59da566decceba7c2a7970a4a03b48d9905f1262ff94410a649224e33d2442bc	https://sources.buildroot.net/libpthread-stubs/libpthread-stubs-0.5.tar.xz	COPYING
+libva	0b4a3649ee8d683b9cce2ef094df4fb039d276c0cef7e49337c43d3b297b9f42	https://sources.buildroot.net/libva/libva-2.24.1.tar.gz	COPYING
+libxcrypt	71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071	https://sources.buildroot.net/libxcrypt/libxcrypt-4.5.2.tar.xz	LICENSING COPYING.LIB
+libxkbcommon	8d68a8b45796f34f7cace357b9f89b8c92b158557274fef5889b03648b55fe59	https://sources.buildroot.net/libxkbcommon/libxkbcommon-1.9.2.tar.gz	LICENSE
+libxml2	98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821	https://sources.buildroot.net/libxml2/libxml2-2.15.4.tar.xz	Copyright
+libzlib	4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c	https://sources.buildroot.net/libzlib/zlib-1.4.tar.xz	LICENSE
+linux	b726a4d15cf9ae06219b56d87820776e34d89fbc137e55fb54a9b9c3015b8f1e	https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.7.tar.xz	COPYING LICENSES/preferred/GPL-2.0 LICENSES/exceptions/Linux-syscall-note
+linux-pam	3d86b6383fb5fd9eb9578d2cd47d92801191f4bf3f9bc61419bfefc8aa1e531a	https://sources.buildroot.net/linux-pam/Linux-PAM-1.7.2.tar.xz	Copyright
+mesa3d	58878dbad3a4bf7ec29639f5db8e2905631a52169729282a2f2614adf3cecbcf	https://sources.buildroot.net/mesa3d/mesa-26.2.8.tar.xz	docs/license.rst licenses/MIT licenses/SGI-B-2.0
+mpc	91204cd32f164bd3b7c992d4a6a8ce6519511aadab30f78b6982d0bf8d73e931	https://sources.buildroot.net/mpc/mpc-1.4.1.tar.xz	COPYING.LESSER
+mpfr	b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01	https://sources.buildroot.net/mpfr/mpfr-4.2.2.tar.xz	COPYING.LESSER
+pixman	a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239	https://sources.buildroot.net/pixman/pixman-0.46.4.tar.xz	COPYING
+pkgconf	3a9080ac51d03615e7c1910a0a2a8df08424892b5f13b0628a204d3fcce0ea8b	https://sources.buildroot.net/pkgconf/pkgconf-2.3.0.tar.xz	COPYING
+seatd	819979c922a0be258aed133d93920bce6a3d3565a60588d6d372ce9db2712cd3	https://sources.buildroot.net/seatd/0.9.1.tar.gz	LICENSE
+sqlite	926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e	https://sources.buildroot.net/sqlite/sqlite-autoconf-3540100.tar.gz	tea/license.terms
+systemd	116432ee9dce9bfef4c7da7963c6de41899ab44197f2876ee99545707a5c7c1f	https://sources.buildroot.net/systemd/systemd-262.2.tar.gz	LICENSE.GPL2 LICENSE.LGPL2.1 LICENSES/alg-sha1-public-domain.txt LICENSES/BSD-2-Clause.txt LICENSES/BSD-3-Clause.txt LICENSES/CC0-1.0.txt LICENSES/LGPL-2.0-or-later.txt LICENSES/Linux-syscall-note.txt LICENSES/lookup3-public-domain.txt LICENSES/MIT-0.txt LICENSES/MIT.txt LICENSES/murmurhash2-public-domain.txt LICENSES/OFL-1.1.txt LICENSES/README.md
+util-linux	f586e35d320ff537aab3ffeca37e9ecd482ccbe013590db4429a414d8aa6a728	https://sources.buildroot.net/util-linux/util-linux-2.41.5.tar.xz	README.licensing Documentation/licenses/COPYING.BSD-2-Clause Documentation/licenses/COPYING.BSD-3-Clause Documentation/licenses/COPYING.BSD-4-Clause-UC Documentation/licenses/COPYING.EUPL-1.2 Documentation/licenses/COPYING.GPL-2.0-only Documentation/licenses/COPYING.GPL-2.0-or-later Documentation/licenses/COPYING.GPL-3.0-or-later Documentation/licenses/COPYING.ISC Documentation/licenses/COPYING.LGPL-2.1-or-later Documentation/licenses/COPYING.MIT
+vulkan-headers	78665959d10b09061d8c3e21db8bf3e8b699e2d3d532fce850a32312dba7228b	https://sources.buildroot.net/vulkan-headers/vulkan-headers-1.4.317.tar.gz	LICENSE.md
+vulkan-loader	e4e18585fe902ee04e86c1cdb2996b686bffef2cab02cb6079221fe69df05af8	https://sources.buildroot.net/vulkan-loader/vulkan-loader-1.4.317.tar.gz	LICENSE.txt
+wayland	82892487a01ad67b334eca83b54317a7c86a03a89cfadacfef5211f11a5d0536	https://sources.buildroot.net/wayland/wayland-1.24.0.tar.xz	COPYING
+wayland-protocols	398036ac0eb6484982ddbde7ff86848d753231f9cdeeae983f06b52946625aa1	https://sources.buildroot.net/wayland-protocols/wayland-protocols-1.48.tar.xz	COPYING
