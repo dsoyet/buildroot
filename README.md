@@ -2,6 +2,54 @@
 
 UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16 节](SPEC.md)。
 
+## M22.2 构建机与系统
+
+系统交付提交为 `fc67c63`，用户环境提交为 `c68ccce`。两个 SDK 独立发布。[用户 SDK](external/m22/user.toml) 供 share 直接在目标系统开发。[交叉 SDK](external/m22/cross.toml) 仅供 7945HX 的 Buildroot 构建。两者都取自已有的 Buildroot 产物，未采用第三方工具链。首次获取用户归档及空白 Home 操作见下节。
+
+### 构建与恢复
+
+CS64 在仓库根目录使用现有 Task、uv、SSH 和 WINQ。按顺序执行，QEMU 和 UX 复用同一受锁的 7945HX 工作区。历史 M2.2 的 `STAGE=m22` 不变。前两项验收的说明见 M22.1，已有通过记录和测试快照时直接从构建开始。
+
+~~~sh
+task m22:sdk
+task m22:kvm
+task m22:test
+task m22:build
+task m22:package
+task m22:test MODE=system
+task m22:build PROFILE=ux
+task m22:package PROFILE=ux
+~~~
+
+- dist/m22/toolchains 提供 manifest.toml、SHA256SUMS 和两份归档。固定源位于已登记构建机的 Debian 环境，控制端通过认证 SSH 下载，未公开上传二进制。迁移时将校验后的两个 SDK 放回清单指定的容器路径。仅需重新导出交叉 SDK 时，以 brhello 创建 /storage/brhello/m22-cross，执行 [cross-pack.sh](external/m22/cross-pack.sh)。旧 m2-sdk 只在这次导出时需要。
+- [新配置](external/m22/cross_defconfig) 在 /storage/brhello/m22-os/cross 内解包 SDK，Buildroot 2026.11 按 External Custom、preinstalled、x86_64-linux 前缀生成包装器和 staging。保留 x86-64 LP64、glibc 2.44、最低内核 6.18.0、Linux headers 6.18.7、NPTL、TLS、SSP strong 和 C++。M21 实际使用 M51 的外部工具链包装器并间接依赖 m2-sdk。M0 起初内部构建 GCC，M2 增加 C++。本次把交叉编译器、Binutils、支持库和纯工具链 sysroot 单独固定，清除旧包装器并修正相对查找。初版 libgcc_s 误选旧 M0 文件，恢复 GCC 使用的 lib/../lib64 路径并统一到 M2 同版运行库后通过逐文件比较。
+- 沿用 7945HX 的 br-m51、宿主 C/C++、Make、Python、Git、rsync、补丁及压缩工具、M3 官方 Rust 1.100.0、M51 宿主工具（含 wayland-scanner、Zstd）和只读 dl、bb.config。仍需原有公共组件缓存。通过 [Buildroot 钩子](external/m22/cross.mk) 只为本次构建导入匹配的 PAM、crypt、OpenSSL、Wayland、systemd 等接口和 libzstd.a，避免重建 PAM 及其宿主依赖。组件构建使用最小骨架，最终 PID 1 仍为 systemd。沿用 M17 固定根树的系统组件、M51/M8 的虚拟机图形音频文件、M18 测试内核和 UX 内核、驱动与固件。无需旧内部工具链的构建过程。没有从空白机器重新生成全部历史组件。
+- dist/m22/{qemu,ux} 各含 buildroot.efi、SHA256SUMS、files.txt、audit.json、build.config、build.log。构建日志累计记录同一外部输出树的首次和增量构建。UKI 不再固定用户 SDK 摘要或添加旧 SDK 路径，保留默认 mise shims。用户工具升级无需重建系统。程序分别由 Cargo、uv、Deno 管理。
+- 已登记的节点执行一次 `uv run --no-project python external/m19/os-gateway.py --install` 更新受限构建入口，沿用 os19 和原有 SSH 身份。笔记本继续使用 `os build`、`os status`、`os logs`、`os cancel`、`os resume`、`os export`。无需更换用户盘或重新登记启动项。
+
+部署遵守 [SPEC 第 14.4 节](SPEC.md)。先在虚拟机验收，再核实设备、磁盘、p1/p5、活动版本和镜像、空闲空间及运行状态。按下节在 M21 上配置 mise、保留回退 SDK、对比应用，确认来源及 SHA256SUMS 后由管理员执行 `os update FILE REV SHA256`，使用 UX 公开 UKI、构建时的完整 Git 提交及镜像摘要。更新在设备内合并私有状态。核验 buildroot-previous.efi 与更新前身份相同，卸载 ESP，再集成重启一次。冲突或校验失败时停止。需要恢复系统时在可维护的系统内执行 `os rollback`，核对交换后的镜像并在下次启动生效。未能启动时使用已有固件文件启动途径选择 EFI/Linux/buildroot-previous.efi。不要改 BootOrder、写 NVRAM 或上传私有镜像。save、update 和 rollback 都排除 Home，用户工具链单独回退。
+
+### M22.2 验收与部署记录
+
+2026-12-30，M22.1 先在原 M21 上验收。随后执行独立外部工具链构建、联合虚拟机验收和一次 UX5406SA 部署。
+
+| 指标 | M21 | M22 |
+| --- | --- | --- |
+| Zenbook 公开 UKI | 72.48 MiB | 72.45 MiB（75,973,632 字节） |
+| QEMU UKI | 57.37 MiB | 57.33 MiB（60,117,504 字节） |
+| Zenbook 解压 newc，不含早期微码 | 171.08 MiB | 171.05 MiB |
+| 用户 GCC SDK | Buildroot，sdk-init，74.35 MiB | M21 预编译重封，mise，72.05 MiB |
+| 构建机 | M51 External 引用旧 SDK | 独立 External 归档，107.46 MiB |
+| GCC 源码构建 | 历史已完成 | 未执行 |
+| GCC / Binutils / glibc / headers | 15.3.0 / 2.46.1 / 2.44 / 6.18.7 | 相同 |
+| Rust / Rustup / mise | 1.100.0 / 1.29.4 / 2026.12.21 | 相同 |
+| Cargo 安装 | 12 包、13 个程序 | 全部保持 |
+
+- T09–T11 交叉归档 SHA-256 为 `41dbce32ff5e8b15ef4aa2bf573d56c335c5621b7eb7e7a7a8f193e998d82399`。独立输出用时 25 秒构建 Buildroot 组件。实际编译 Kconfig、工具链包装器、host-patchelf 0.13 和 BusyBox 1.38.0，保留原 applet 配置及 PAM。安装外部运行库并逐一核对，libc、加载器、libgcc_s、libstdc++ 及其余系统运行库均与 M21 一致。使用新包装器链接 os、镜像维护程序和 UX 的 power-idle。未源码构建 GCC、Binutils、glibc、Rust、LLVM，未重编 Linux 6.18.7、systemd 262.2 或 Mesa 26.2.8。控制端计时 QEMU 构建 29.6 秒、打包导出 3.7 秒，UX 复用组件后为 9.7 秒和 4.1 秒，含摘要检查，不含首次导出 SDK 和 VM 验收。
+- T12–T15 WHPX 无盘 UEFI 到维护 Shell 8.0 秒，sh、sshd 和 os 可用。M21 Home 经 M22.1 迁移的快照启动 Niri、Terminal、Nu、Files、Pinyin 和 Panel，窗口读回通过。两种内核摘要未变化。QEMU 218、UX 221 个系统 ELF 无缺失依赖，无新增失败服务。用户服务和 Codex 沙箱可调用 GCC、Rust、Cargo 和 mise。WHPX 仍有已知寄存器 00002095 警告。
+- T16 在一次性 QEMU ESP 上用 M22 执行 save，指定 M21 公开镜像执行 update，再 rollback。回滚后文件 SHA-256 与保存时完全相同。解包确认系统标记存在、Home 无子项，应用和安装记录保持。未在真机执行回滚或第二次重启。
+- 真机核实 M21 私有镜像、设备和 Home 后配置 mise。通过真实编译和动态链接测试，更新 7945HX 受限命令。使用公开 UX 镜像 `507559ea553626a2bdc486848f710cd277f3dd377df8017e152a46b801905d08` 更新。私有 UKI 为 75,982,848 字节，保留并核验原 M21 的 75,978,240 字节回滚 UKI。一次重启后核对启动身份、p5 挂载、1000:1000 和 0700、桌面及 Terminal 焦点、用户服务、工具链、Player 动态依赖和 os status。Cargo 两份记录、程序、安装清单及 Nu/Niri 配置摘要一致。Go 1.27.5 保留。Codex 0.137.0 默认沙箱运行外部编译的 C 和 Rust 程序成功。未登录或调用模型，未格式化、写启动变量或重装应用。无失败单元，ESP 已卸载，保持运行。此次未另从笔记本提交一次远程全构建。
+
 ## M22.1 用户工具链
 
 基线为 GitHub main de42f44。此阶段使用原 M21 UKI。控制端在仓库根目录执行 `task m22:sdk`，通过现有 SSH 从 7945HX 取回固定归档，核对摘要并输出至 dist/m22/toolchains。用户包为 [M21 Buildroot 原生 SDK 的预编译发行归档](external/m22/user.toml)。[一次性转换](external/m22/user-pack.sh) 在构建容器的 /storage/brhello 下以 brhello 运行，参数依次为 m21/m19/images/native-sdk.cpio.zst、m21/m19/root 和已有的 m22-user 目录。只重封归档，保留原配套的 CRT、头文件、库链接、pkg-config 和 ABI.SHA256，安装时恢复指向系统运行库的链接。无需第二套 sysroot。
