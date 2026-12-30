@@ -463,4 +463,4 @@ Fork astral-sh/uv 和 denoland/deno 至 dsoyet/uv、dsoyet/deno，保留上游�
 
 mise 增量 T01–T03 验证 Fork、固定版本安装和 Cargo 记录。T04–T05 通过 mise use -g go@latest 安装官方 Go 并编译运行最小程序。T06–T08 检查默认存储、正常 Nushell 中的 mise 和 go，以及 Cargo、uv、Deno 可用性。记录实测版本并合并持久性检查，不单独重启。
 
-真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过后列出目标和无备份结果，取得最终确认后才可格式化该分区。本次按最新要求不修改真实 ESP、永久 BootOrder、其他分区或 Secure Boot。保持旧系统可启动，切换至新 UKI 需要独立许可或已有兼容的启动环境。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
+真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过并列出目标和无备份结果后，用户已最终授权本次格式化指定旧 p5 一次、调整 ESP 中的 Buildroot 启动文件并重启部署。不得再次格式化已迁移的 Home，不修改其他系统的启动文件、永久 BootOrder、其他分区或 Secure Boot。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
