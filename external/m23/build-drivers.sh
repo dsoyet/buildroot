@@ -46,6 +46,8 @@ test "$status" = 0
 target=$(mktemp -d "$PWD/.runtime.XXXXXX")
 trap 'rm -rf "$target"' EXIT
 tar -C "$target" --no-same-owner -xpf "$out/images/rootfs.tar"
+# Buildroot archives ./ as 0555. Keep this unprivileged staging tree writable.
+chmod u+w "$target"
 grep -q '^dbus:x:101:' "$target/etc/group"
 grep -q '^systemd-journal:x:104:' "$target/etc/group"
 grep -q '^sshd:x:101:102:' "$target/etc/passwd"
@@ -69,7 +71,8 @@ bash "$ext/m4/install.sh" "$target" runtime-only
     rm -rf usr/share/vulkan/registry
 )
 test ! -L runtime
-rsync -a --delete "$target/" runtime/
+rsync -aH --delete "$target/" runtime/
+test runtime/usr/bin/git -ef runtime/usr/bin/git-upload-pack
 make -C "$out" legal-info
 /usr/bin/python3 "$ext/m23/build-info.py"
 echo "Drivers and manifests complete after $SECONDS s"
