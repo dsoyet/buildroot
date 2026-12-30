@@ -49,6 +49,33 @@ KVM 默认联网下载 Rust。复用下载时，在 dist/m21/downloads/ 放置�
 
 每种 Profile 交付 dist/m21/{qemu,ux}/ 下的 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.json、files.txt。已登记节点通过 `uv run --no-project python external/m19/os-gateway.py --install` 更新受限命令。沿用 os build、status、logs、cancel、resume、export。远程作业的匹配 SDK 位于 os19/m19/images/。os save 排除整个 Home，os update 和 os rollback 仅切换系统。
 
+### M21 验收与部署记录
+
+2026-12-30，以 GitHub main 的 3425620 为基线。QEMU 公开镜像来自 4f021c8，UX 来自 1337d4c。两者之间只更新了验收入口、测试下载缓存和文档。7945HX 的增量构建和打包分别为 QEMU 6.8、5.1 秒和 UX 7.3、6.0 秒，含控制端基线检查或导出。按 SHA256SUMS 复核两套交付文件。
+
+| 指标 | M20 | M21 |
+| --- | ---: | ---: |
+| Zenbook 公开 UKI | 263.62 MiB | 72.48 MiB |
+| QEMU UKI | 248.53 MiB | 57.37 MiB |
+| Zenbook 解压后 newc（不含早期微码） | 733.27 MiB | 171.08 MiB |
+| UKI 中 Rust 专用 LLVM | 198.60 MiB | 0 |
+| UKI 中 Rust LLD 及适配程序 | 12,252,688 字节 | 0 |
+| GCC SDK 压缩归档 | 79.86 MiB | 74.35 MiB |
+| Zenbook ~/.rustup/toolchains 实占 | 0 | 599.54 MiB |
+| Cargo 安装记录 | 12 包、13 个程序 | 12 包、13 个程序 |
+
+LLD 沿用 M20 审计的原始字节数（约 11.69 MiB）。真机用 Nu du 的 physical 统计，整个 ~/.rustup 加 ~/.cargo/bin/rustup 占 619.94 MiB，命令代理为符号链接，不重复计算。SDK 压缩后 77,964,473 字节，两种 Profile 的 SHA-256 同为 `d1e913e138dd8583473212318f19f917ab605f9603ccc2a47ffad92334055669`。
+
+- T01–T02 两种内核摘要与 M20 一致。跳过原生开发链覆盖树，仅在构建机复用已有 Rust 编译维护程序。M20 中直接引用专用 LLVM 的只有 librustc_driver 和 rust-lld。按实际链接保留 glibc、libgcc_s、libstdc++、图形及音频运行库和别名。系统 ELF 分别为 218、221，SDK 为 38，递归检查未发现缺失依赖。UKI 不含 Rust 或 GCC 开发链。WHPX 无盘验证 systemd、sshd、sh 和 os，保留既有寄存器警告。
+- T03–T05 KVM 使用 24 vCPU、48 GiB、独立空白 ext4。首次联网测试在编译前停止，修正 BusyBox 不支持的 command -v 检查，换新盘重跑。SDK 文件清单仅移除 usr/bin/rustdoc、usr/bin/ld.lld 和 usr/lib/rustlib。用官方缓存安装 Rust，复用公开 Git、crate 和 M20 临时构建工具。Cargo 从 06ae35f6 编译安装 mise 2026.12.21，未优化 release 用时 3 分 12 秒。上游报告未使用方法及 proc-macro-error2 2.0.1 的未来兼容性警告。
+- T06–T07 mise 选择 1.100.0，Rustup 报告 RUSTUP_TOOLCHAIN 生效。rustc 和 Cargo 均为 1.100.0，sysroot 在 ~/.rustup。Rust、C、C++ 编译运行通过。原生依赖由 mise 构建的 libz-ng-sys 覆盖。
+- T08–T09 WHPX 快照从官方 HTTPS 下载并安装，保留两份 Cargo 记录、桌面、Terminal、Nu 和用户服务。PATH 中 ~/.local/share/buildroot/rust-shims 只将 Rust 命令转到 mise shims，其后依次为 Cargo、~/.local/bin、完整 mise shims、当前 SDK 和系统。root 不使用用户路径。
+- T10 KVM 解包 os save 的私有 UKI，系统标记存在，/home/share 无子项。真机更新后核对上一版身份，未执行回滚启动。
+
+UX5406SA 按第 14.4 节核实设备、分区和活动 UKI，更新 7945HX 受限入口。share 复用官方完整性校验过的下载缓存和已有 mise，原 Go 1.27.5 保留。os update 合并设备状态后私有 UKI 为 75,978,240 字节，原 M20 的 276,386,304 字节镜像移至 buildroot-previous.efi。未格式化或写入启动变量。一次重启后通过 SSH 核实启动身份、Home 直挂及权限，安装匹配 SDK，保留旧 SDK。
+
+迁移前、切换前和重启后核对两份 Cargo 记录、cargo install --list、13 个应用二进制、Niri 和 Nu 配置，摘要一致。Terminal 获得焦点，Niri、Terminal、Nu、Files、Pinyin、Panel 环境正确，Player 动态加载检查通过。systemd 用户服务和 Nu 可直接使用工具链。Codex 0.137.0 默认只读沙箱可调用 rustc、Cargo、GCC、mise 并运行新编译的 Rust 程序。沙箱内直接编译因无法写临时文件被拒绝，编译在沙箱外完成。未放宽沙箱权限，未登录或调用模型。os status 正常，无失败系统及用户单元，ESP 已卸载，真机保持运行。
+
 ## M20（历史记录）
 
 ### 从 M19 迁移
