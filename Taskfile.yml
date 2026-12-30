@@ -130,6 +130,9 @@ tasks:
     cmds:
       - task: desktop:run
         vars: {VERSION: m8, RAM: 8192M}
+  m8:clipboard:
+    cmds:
+      - uv run --no-project python -B m8-clipboard.py {{.CLI_ARGS}}
   m8:test:
     cmds:
       - cd dist/m8 && uv run --no-project python ../../winq.py --native --check

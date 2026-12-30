@@ -1,0 +1,21 @@
+[Unit]
+Description=M8 QEMU Wayland text clipboard
+ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0
+PartOf=niri.service
+Requisite=niri.service
+After=niri.service
+StartLimitIntervalSec=0
+
+[Service]
+User=desktop
+Environment=XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1
+ExecStart=/usr/bin/m8-clipboard
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+DeviceAllow=/dev/virtio-ports/com.redhat.spice.0 rw
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=niri.service
