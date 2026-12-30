@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-当前目标为第 16 节的 M22.1 和 M22.2。M0–M21 按历史 Profile 保留。与早期阶段不同的要求以第 16 节为准。
+当前目标为第 17 节的 M23 灾难恢复验收。保留 M0–M22 的历史记录及入口。与早期阶段不同的要求以第 17 节为准。
 
 ### 1.1 设计原则
 
@@ -559,3 +559,37 @@ dist/m21/ux/ 提供 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.jso
 系统由 Buildroot 和 os update 更新，工具链由 mise 和 Rustup 更新，应用由 Cargo、uv、Deno 等管理。维护排除全部 Home，保留 share 1000:1000、独立 ext4、12 个 Cargo 包和 13 个程序。仅做必要增量验收，不重装原有应用，不登录 Codex 或调用模型。虚拟机通过后按第 14.4 节核对 M21 启动身份和应用，先配置用户工具链，保存并校验 M21 回滚 UKI。仅在替换 UKI 时执行 os update 和一次集成重启。核查桌面、Home、开发链、应用和沙箱后保持运行。
 
 分阶段提交和记录验收，同步 GitHub main。dist/m22 下按 qemu、ux 输出公开镜像、摘要、审计，toolchains 提供固定清单和摘要。报告来源、版本、ABI、重建和复用范围、宿主依赖、耗时、体积与未验证项。
+
+## 17. M23 灾难恢复与可重建性验收
+
+基线为 GitHub main ef9cc7cbcd282f04a4e3dd67c91a81c67a96b436 和已通过真机验收的 M22。沿用第 13–16 节未变的系统、权限、依赖和维护边界。即使丢失全部历史构建目录和 Linux Home，也应能恢复两个 Profile 和个人开发环境。不改架构，不升级无关组件。主控负责集成、发布和全部真机操作，另三席分别负责资产、构建与 Home 恢复。
+
+### 17.1 发布与来源
+
+在 dsoyet/buildroot 用独立候选 Tag 和预发布先提供固定 SDK。虚拟机通过后发布正式 m23 Tag 和 Release。直接使用 M22 两份已验收归档，附两种全新构建的通用 UKI、SHA256SUMS、manifest.toml、构建提交、版本与 ABI、固定上游地址和摘要、Profile 与有效配置、文件及依赖审计、许可证和必要的对应源码分发信息。逐项独立下载校验。已发布资产不得静默替换，二进制不进入 Git。发布前核查归档内容及文档，禁止发布私有 UKI、设备配置、密钥、无线或账号凭据、Home 镜像及个人日志。
+
+### 17.2 路径 A 空白构建机
+
+在 7945HX 创建隔离的空白 Linux 构建环境，不重装宿主。记录宿主软件来源及版本，从 GitHub 克隆固定提交，下载 Release External SDK 并按固定 SHA-256 校验，初始化 Buildroot 2026.11 External。只用仓库、固定 Release、锁定的公开源码和有来源、可合法获取且锁定的固件及必要外部输入。可用公开源码镜像。用普通用户重建 Linux 6.18.7、Mesa、systemd 和必要基础系统，生成 QEMU 与 UX5406SA 的 UKI，允许共享本次新构建的公共组件。构建不能访问旧输出、解压 SDK、对象及链接缓存、根树、历史镜像或未提交脚本。不得以成品 UKI 代替构建。保持 GCC 15.3.0、Binutils 2.46.1、glibc 2.44、headers 6.18.7 和 Rust 1.100.0。不得源码构建 GCC、Binutils、Rust、LLVM 工具链或重建 glibc。
+
+记录构建环境、提交、SDK 和源码摘要、内核及 Buildroot 配置、Profile、耗时、文件与依赖。与 M22 比较功能、版本、ABI、配置和体积，说明非确定性和实际差异，不要求字节级一致。
+
+### 17.3 路径 B 空白 Home 与一次性授权
+
+本次 M23 已明确授权无人值守执行，不备份现有 Home，永久删除其全部应用、源码、配置、认证凭据和个人数据。仅此一次覆盖第 14.4 节有关格式化及重启的限制，无需再次确认，不沿用 M19 授权，不延续至其他分区、设备或里程碑。普通构建任务不得触发格式化。
+
+空白构建、虚拟机及正式 Release 下载校验通过后，主控串行核验 ASUS Zenbook UX5406SA、Samsung MZVL21T0HCLR-00B00、S676NL0W386565、实际直挂 /home/share 的 ext4 p5、约 222.5 GiB、文件系统 UUID、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602、活动镜像、ESP、空间和启动状态。仅在设备内保留初始化必需的系统配置。停止依赖 Home 的服务，安全卸载并复核身份及卸载状态。任何不一致即停止破坏性操作。仅允许对此分区格式化一次，禁止自动重试。ESP 仅更新 Buildroot UKI，保留可启动的 M22，保持 Windows、其他分区、分区表、EFI 项、永久 BootOrder 及 Secure Boot，不写 NVRAM。
+
+在设备内按现有机制将已发布的 UX 通用 UKI 与必要设备信息合并，校验后启动。ext4 按 PARTUUID 直挂 /home/share，nosuid,nodev，share 1000:1000、0700。通过网络获取仓库和 Release 用户 GCC SDK，校验后临时自举，Rustup 安装官方 minimal Rust，Cargo 从固定 Fork 安装 mise，由 mise 管理 GCC 与 Rust。按第 13–16 节固定清单在新 Home 真实源码安装全部 12 个 Cargo 包、13 个程序，uv 安装 CPython，mise 安装 Go，进入桌面。保留原生默认目录。可用公开下载缓存，禁止恢复旧 Home 内容、应用二进制、安装记录或历史编译产物。重新建立受限构建访问，不放宽 Codex 沙箱。
+
+### 17.4 最小验收
+
+| 编号 | 通过条件 |
+| --- | --- |
+| T01–T02 | 正式 Release 包含两份 SDK、两种 UKI 与清单，全部必要资产独立下载和 SHA-256 校验通过 |
+| T03–T05 | 隔离空白环境独立初始化 External SDK，源码构建基础系统及两种 UKI，新 QEMU UKI 通过 UEFI 启动 |
+| T06–T08 | 指定 p5 全新格式化安装成功，空白 Home 完成 SDK、Rustup、mise 自举及全部应用源码安装 |
+| T09–T10 | C、C++、Rust、Python、Deno、Go 最小程序运行，Niri、Terminal、Nushell、Codex CLI 登录入口和沙箱正常 |
+| T11–T12 | GitHub 克隆、os status、远程构建和 SDK 获取可用，安装后合并一次持久化重启，Home、应用和工具链保持，无新增失败服务 |
+
+不做历史全测、性能或长稳测试、全面硬件测试、重复编译或重复格式化，不登录真实 Codex 账号，不调用模型。保持真机正常运行。README 记录两条恢复路径、两种 UKI 和两份 SDK 的实测体积、空白构建与安装耗时、Cargo 数量、历史目录依赖、上游限制和未通过项，提交并同步 GitHub main。
