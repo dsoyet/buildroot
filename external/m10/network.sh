@@ -2,8 +2,10 @@
 # Run as brhello from the existing M8 builder.
 set -euo pipefail
 test "$(id -u)" = 1000
-export PATH="$PWD/m51/host/bin:$PATH"
-sshdir=$PWD/m51/build/openssh-10.6p2
+out=${1:-$PWD/m51}
+export PATH="$out/host/bin:$PATH"
+sshdir=$out/build/openssh-10.6p2
+wpa_config=${2:-}
 mkdir -p m10/network
 cd m10/network
 
@@ -31,7 +33,10 @@ nl=$PWD/libnl-3.12.0
 )
 (
     cd wpa_supplicant-2.12/wpa_supplicant
-    cat > .config <<EOF
+    if [[ -n $wpa_config ]]; then
+        cp "$wpa_config" .config
+    else
+        cat > .config <<EOF
 CONFIG_DRIVER_NL80211=y
 CONFIG_LIBNL32=y
 CONFIG_BACKEND=file
@@ -41,6 +46,7 @@ CONFIG_NO_CONFIG_BLOBS=y
 CONFIG_NO_TKIP=y
 CONFIG_NO_WPA_PASSPHRASE=y
 EOF
+    fi
     CC=x86_64-linux-gcc CFLAGS=-Os LIBNL_INC="$nl/include" LDFLAGS="-L$nl/lib/.libs" make -j4 wpa_supplicant
 )
 mkdir -p root/usr/{bin,lib,libexec}

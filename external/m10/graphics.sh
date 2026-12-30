@@ -2,9 +2,9 @@
 # Run in the M8 builder. The SDK and desktop outputs are read-only inputs.
 set -euo pipefail
 test "$(id -u)" = 1000
-build_path=$PWD/m51/tools:$PATH
-sdk=$PWD/m51/host
-mesa=$PWD/m51/build/mesa3d-26.2.8
+out=${1:-$PWD/m51}
+sdk=$out/host
+mesa=$out/build/mesa3d-26.2.8
 mkdir -p m10/graphics
 cd m10/graphics
 
@@ -48,7 +48,7 @@ meson setup native "$mesa" --cross-file "$mesa/buildroot-build/cross-compilation
     -Dplatforms=wayland -Dgbm=enabled -Degl=enabled -Dgles2=enabled -Dglx=disabled \
     -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dzstd=disabled \
     -Dglvnd=disabled -Dgles1=disabled -Dgallium-extra-hud=false
-ninja -C native -j10
+ninja -C native -j"${BR_JOBS:-10}"
 meson install -C native --no-rebuild --strip --destdir "$PWD/stage"
 
 # Preserve the M8 symlinks to the versioned files.
@@ -58,11 +58,12 @@ for f in libgallium-26.2.8.so libgbm.so.1.0.0 gbm/dri_gbm.so libEGL.so.1.0.0 \
 done
 install -Dm644 stage/usr/share/vulkan/icd.d/intel_icd..json root/usr/share/vulkan/icd.d/intel_icd.json
 install -Dm644 -t root/usr/share/drirc.d stage/usr/share/drirc.d/00-{anv,iris}-defaults.conf
+if [[ $# -gt 0 ]]; then exit 0; fi
 
 # Keep M8 ALSA, Wayland DMA-BUF and SyncFD support. Remove the Venus
 # swapchain path and grant the sandbox broker access to just the ANV ICD.
 unset LD_LIBRARY_PATH
-export PATH=$build_path
+export PATH=$out/tools:$PATH
 if ! test -d chromium; then
     mkdir -p chromium.tmp
     cp -a ../../desktop/chromium/. chromium.tmp/

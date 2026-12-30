@@ -1,6 +1,5 @@
 #!/bin/bash
 set -euo pipefail
-cd /storage/brhello
 # Git installs aliases for built-ins and optional Perl/Python integrations.
 # Keep native subcommands, local transport and the HTTPS helpers.
 printf '[core]\n    pager = cat\n' > "$1/etc/gitconfig"
@@ -14,6 +13,8 @@ rm -rf "$1"/usr/share/{gitweb,perl5,git-core/templates/hooks}
 rm -f "$1"/etc/ssl/misc/{CA.pl,tsget,tsget.pl}
 # OpenSSL also enables an unrelated systemd report signing socket.
 rm -f "$1"/usr/lib/systemd/{systemd-report-sign-plain,system/systemd-report-sign-plain.socket,system/systemd-report-sign-plain@.service}
+if [[ ${2:-} = runtime-only ]]; then exit 0; fi
+cd /storage/brhello
 lock=997dea035caa1622fbe905434945039af640738c1216b4d6714f481fefa19061
 if ! echo "$lock  m4/acp.lock" | sha256sum -c --status; then
     curl -fsSL --retry 3 https://raw.githubusercontent.com/zed-industries/codex-acp/v0.16.0/Cargo.lock -o m4/acp.lock

@@ -2,11 +2,12 @@
 # Private M10 Chromium tree and Buildroot SDK. Only M11 is writable.
 set -euo pipefail
 test "$(id -u)" = 1000
-sdk=$PWD/m51/host
-cross=$PWD/m51/build/mesa3d-26.2.8/buildroot-build/cross-compilation.conf
-export PATH=$PWD/m51/tools:$PATH
+out=${1:-$PWD/m51}
+sdk=$out/host
+cross=$out/build/mesa3d-26.2.8/buildroot-build/cross-compilation.conf
+if [[ $# -eq 0 ]]; then export PATH=$out/tools:$PATH; fi
 cd m11
-
+if [[ $# -eq 0 ]]; then
 if ! test -d chromium; then
     mkdir -p chromium.tmp
     cp -a ../m10/graphics/chromium/. chromium.tmp/
@@ -36,6 +37,7 @@ EOF
     done
     install -Dm755 "$out/chrome" ../root/usr/lib/chromium/chrome
 )
+fi
 
 # Pin all three sources to the checksums in the builder's Buildroot release.
 source_package() {
@@ -85,10 +87,11 @@ EOF
         -DENABLE_NONFREE_KERNELS=OFF -DLNL=ON -DEncode_VDEnc_Supported=no -DGEN8=OFF -DGEN9=OFF -DGEN11=OFF -DGEN12=OFF \
         -DNVL=OFF -DCRI=OFF -DPTL=OFF -DBMG=OFF
 fi
-ninja -C ihd-decode -j7 iHD_drv_video
+ninja -C ihd-decode -j"${BR_JOBS:-7}" iHD_drv_video
 install -Dm644 -t root/usr/lib stage/usr/lib/{libva.so.2,libva-drm.so.2,libigdgmm.so.12}
 install -Dm644 ihd-decode/media_driver/iHD_drv_video.so root/usr/lib/va/iHD_drv_video.so
 x86_64-linux-strip --strip-unneeded root/usr/lib/va/iHD_drv_video.so
+if [[ $# -gt 0 ]]; then exit 0; fi
 
 # Transfer only for the physical check, outside the installed tree.
 x86_64-linux-gcc -Os -Wall -Wextra -Werror -s -Istage/usr/include -Lstage/usr/lib \

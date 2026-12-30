@@ -1,6 +1,5 @@
 #!/bin/bash
 set -eu
-cd /storage/brhello
 # Only keyboard definitions are needed. Do not retain the X11 data directory.
 if [ -d "$1/usr/share/X11/xkb" ]; then
     mkdir -p "$1/usr/share/xkb"
@@ -21,6 +20,8 @@ rm -rf "$1/usr/libexec/libinput"
 rm -f "$1/usr/share/hwdata/pci.ids" "$1/usr/share/hwdata/usb.ids"
 rm -f "$1/usr/bin/wayland-scanner" "$1/usr/bin/pam_timestamp_check"
 rm -f "$1/usr/bin/libinput" "$1/usr/bin/xmlcatalog" "$1/usr/bin/xmllint"
+if [[ ${2:-} = runtime-only ]]; then exit 0; fi
+cd /storage/brhello
 bash external/session/build.sh
 dir=external/session
 install -Dm755 niri-src/target/x86_64-unknown-linux-gnu/release/niri "$1/usr/bin/niri"

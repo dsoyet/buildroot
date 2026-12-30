@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 test "$(id -u)" != 0
-export PATH="$PWD/m51/host/bin:$PATH"
+export PATH="${1:-$PWD/m51}/host/bin:$PATH"
 cd m8
 lib=alsa-lib-1.2.16.1
 if ! test -s "$lib.tar.bz2"; then
@@ -35,4 +35,5 @@ mkdir -p root/usr/bin
 x86_64-linux-gcc -Wall -Wextra -Werror -Os -s -Isdk/usr/include -Lsdk/usr/lib \
     src/audio.c -lasound -lm -o root/usr/bin/audio
 cd ..
+if [[ $# -gt 0 ]]; then exit 0; fi
 bash m8/src/kernel.sh
