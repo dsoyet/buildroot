@@ -64,9 +64,13 @@ task m19:package PROFILE=ux
 
 UEFI 启动、用户身份与权限、卸载重装 Pinyin、Niri → Terminal → Nu、Venus/Vulkan 窗口读回及无盘维护已通过。Codex CLI 源码安装耗时 3 分 17 秒，TUI、Git、Cargo、项目内读写与拒绝越界写入通过。KVM 请求设备码返回 HTTP 403，WHPX 真实设备码提示通过。未登录或调用模型。os save 的合成 UKI 已解包核验，系统标记存在，用户标记及 Home 子项均不存在。
 
-uv 0.14.0 用时 30.81 s。uv 下载并安装 CPython 3.12.16 用时 27.92 s。Deno 2.9.10 用时 1 分 58 秒。mise 2026.12.21 用时 3 分 14 秒，安装官方 Go 1.27.5。Files 和 Panel 用时 17.11 s、13.98 s。来宾直连 GitHub 拉取 Files 曾失败，改为在 CS64 克隆并转交公共 Git 对象。测试使用了预取的源码、依赖、原生 V8 库和 PyPI 构建依赖，所有下列程序均由来宾内的 share 运行 Cargo 安装。保留上游锁中 Cargo 报告的已撤回版本，mise 构建另有 proc-macro-error2 2.0.1 未来兼容性警告。
+uv 0.14.0 用时 30.81 s。uv 下载并安装 CPython 3.12.16 用时 27.92 s。Deno 2.9.10 用时 1 分 58 秒。mise 2026.12.21 用时 3 分 14 秒，安装官方 Go 1.27.5。Files 和 Panel 用时 17.11 s、13.98 s。来宾直连 GitHub 拉取 Files 曾失败，改为在 CS64 克隆并转交公共 Git 对象。虚拟机分阶段完成安装、重启和图形验证，未对新建的自动化任务再做一次全量重跑。测试使用了预取的源码、依赖、原生 V8 库和 PyPI 构建依赖，所有下列程序均由来宾内的 share 运行 Cargo 安装。保留上游锁中 Cargo 报告的已撤回版本，mise 构建另有 proc-macro-error2 2.0.1 未来兼容性警告。
 
-已验证交互式 Nushell 和 systemd 用户会话。Go 编译执行输出 Go OK，Python 和 JavaScript 分别输出 Python OK、JavaScript OK，TypeScript 输出 42。未额外保存 UKI 的重启后，用户配置、个人文件、应用和语言工具仍可用。Codex 沙箱可直接运行 go、cargo、uv、deno。以下为重启后的虚拟机 `cargo install --list` 原始记录。
+已验证交互式 Nushell 和 systemd 用户会话。Go 编译执行输出 Go OK，Python 和 JavaScript 分别输出 Python OK、JavaScript OK，TypeScript 输出 42。未额外保存 UKI 的重启后，用户配置、个人文件、应用和语言工具仍可用。Codex 沙箱可直接运行 go、cargo、uv、deno。
+
+### M19 最终 Cargo 清单
+
+以下为 Zenbook 重启后以 share 运行 `cargo install --list` 的输出，已与虚拟机逐字核对。共 12 个包、13 个命令。两个 Codex 提交均基于 0.137.0，第二次提交只改 bwrap 的挂载命名空间初始化。
 
 ~~~text
 codex-bwrap v0.137.0 (https://github.com/dsoyet/codex?rev=1fd47be30895ed14af77cc17a4453b5091a54acf#1fd47be3):
@@ -96,9 +100,24 @@ uv v0.14.0 (https://github.com/dsoyet/uv?rev=5fa93ac02c84eea0a6dd6eb672562b94d79
     uvx
 ~~~
 
-UX5406SA 已按最终授权在核验旧 UUID 和卸载状态后将 p5 格式化一次，未备份旧数据。新 UUID 为 92e40b01-18ca-4196-8edd-6c6514b4a0f3，分区标识不变。构建 SSH 身份在本机直接迁移。私有 UKI 在真机内存生成并校验，ESP 只更新 EFI/Linux 的 Buildroot 文件，保留两个旧版本。没有写入 NVRAM。重启前 BootOrder 为 0003,0001,0000，重启后读到 0003,0001,0000,0004,0005,0006，尾部增加了光驱、可移动设备、网络通用项。BootCurrent 和默认项仍为 0003 Buildroot。
+### M19 真机部署
 
-M19 私有 UKI 已独立启动，p5 直挂成功，share 的 Home 为 1000:1000、0700。已确认 eDP 连接、内置键盘与触控板枚举、Xe、Wi-Fi、SSH 和 os status。真机使用正式安装清单和预热的公共缓存，Cargo release 取 opt-level=1、64 个代码生成单元、关闭 LTO、去除调试信息和符号。临时解包工具只在 RAM 中使用。
+UX5406SA 已按最终授权在核验旧 UUID 和卸载状态后将 p5 格式化一次，未备份旧数据。新 UUID 为 92e40b01-18ca-4196-8edd-6c6514b4a0f3，分区标识不变。构建 SSH 身份在本机直接迁移。私有 UKI 在真机内存生成并校验，ESP 只更新 EFI/Linux 的 Buildroot 文件，保留两个旧版本。部署脚本未写入 NVRAM。重启前 BootOrder 为 0003,0001,0000，首次重启后读到 0003,0001,0000,0004,0005,0006，尾部增加了光驱、可移动设备、网络通用项。第二次重启读数未变，BootCurrent 和默认项仍为 0003 Buildroot。
+
+M19 私有 UKI 已独立启动，p5 直挂成功，share 的 Home 为 1000:1000、0700。已确认内屏 eDP-1 2880×1800 @ 120 Hz、内置键盘与触控板枚举、Xe、Wi-Fi、SSH 和 os status。真机由 share 直接执行正式安装清单，使用经校验的公开 Git 对象、crate、V8 和构建依赖缓存。Cargo release 取 opt-level=1、64 个代码生成单元、关闭 LTO、去除调试信息和符号。临时解包工具只在 RAM 中使用。
+
+2026-12-30 16:48:05 至 17:27:21（北京时间），真机安装清单耗时 **39 分 16 秒**，含 CPython 和 Go 的下载及安装，不含预热和传输。各项为 Cargo 输出的实际耗时。
+
+| 应用 | 耗时 | 应用 | 耗时 |
+| --- | ---: | --- | ---: |
+| Pinyin | 6.10 s | Terminal | 26.08 s |
+| Player | 18.84 s | Files | 59.16 s |
+| Panel | 36.82 s | Nushell | 1 min 22 s |
+| Niri | 1 min 06 s | codex-bwrap | 2.47 s |
+| Codex CLI | 9 min 40 s | uv | 2 min 45 s |
+| Deno | 7 min 14 s | mise | 12 min 52 s |
+
+Go 1.27.5 由 mise 安装，GOROOT 为 ~/.local/share/mise/installs/go/1.27.5，GOPATH 为 ~/go。uv 的 --default 选项在此版本仍有实验性提示。验证了真实交互式 Nu、Go 编译与运行、Python、JS、TS、Codex 沙箱访问 Git 和各语言工具。未运行 os save，直接重启后 Niri 自动拉起桌面，Terminal 获得焦点，Terminal 和 Panel 加载 Intel Vulkan，Pinyin 和 Files 运行。用户测试文件以及 Niri、Nu 配置摘要保持不变，系统无失败单元。真机仅检查输入设备枚举，未手工逐键、逐手势检查。未重复真机整套系统更新回滚测试，真实 Codex 登录和模型调用留给用户。
 
 ## M18（历史记录）
 
