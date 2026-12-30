@@ -34,7 +34,7 @@
 | 窗口管理 | Niri | 纯 Wayland 会话 |
 | 编辑器 | 暂不指定 | M19 不提供 IDE |
 | AI 开发 | 原生 Codex CLI | Terminal 直接使用，凭据保存在用户盘 |
-| 用户应用 | Nushell、Niri、Terminal、Files、Player、Pinyin、Panel、Codex CLI、uv、Deno | 用户在启动后的 Linux 内使用 Cargo 管理 |
+| 用户应用 | Nushell、Niri、Terminal、Files、Player、Pinyin、Panel、Codex CLI、uv、Deno、mise | 用户在启动后的 Linux 内使用 Cargo 管理 |
 
 M19 基础系统只提供 OS 基础设施。桌面、开发项目和个人状态位于持久盘。表中列出长期选型并不授权提前实现。
 
@@ -420,7 +420,7 @@ Ctrl+Alt+C 启动自定义 Codex ACP，优先使用 /data/desktop/cargo/bin/code
 
 ### 13.1 边界和启动
 
-以 M18.2 860d866 为基线。UEFI 直启 ESP 的 EFI/Linux/buildroot.efi，沿用第 12 节自包含 UKI、读写 RAM 根、systemd、glibc、原生工具链、硬件驱动、图形、声音、网络和维护能力。保留 os、特权电源和无线后端、必要的系统集成文件及设备身份。只补齐从应用源码确认需要的开发接口，复用已验收内核、固件、Mesa、GCC、SDK、下载缓存和基础树。禁止新增通用包管理器、Nix、容器运行时、OverlayFS、Node.js、浏览器或 IDE。
+以 M18.2 860d866 为基线。UEFI 直启 ESP 的 EFI/Linux/buildroot.efi，沿用第 12 节自包含 UKI、读写 RAM 根、systemd、glibc、原生工具链、硬件驱动、图形、声音、网络和维护能力。保留 os、特权电源和无线后端、必要的系统集成文件及设备身份。只补齐从应用源码确认需要的开发接口，复用已验收内核、固件、Mesa、GCC、SDK、下载缓存和基础树。禁止新增通用 Linux 包管理器、Nix、容器运行时、OverlayFS、浏览器或 IDE。当前不安装 Node.js。
 
 M19 彻底移除 Zed、GPUI 与 Codex ACP 专用载荷、配置生成、快捷键、启动、构建、发布、验收及跨应用硬编码。根据实际依赖裁剪，保留共享库、字体、Portal 和沙箱。维护可独立使用 sh、SSH 和开发链。数据盘缺失或空白均不阻塞维护。应用安装后以 share 启动纯 Wayland Niri、Terminal 和 Nushell，保留 Files、Player、Pinyin、Panel、Intel Xe 与 Vulkan 绘制。特权进程不得从用户路径解析命令。
 
@@ -442,7 +442,13 @@ Codex CLI 同样由 Cargo 从 dsoyet/codex 构建、安装、升级、卸载和�
 
 Fork astral-sh/uv 和 denoland/deno 至 dsoyet/uv、dsoyet/deno，保留上游历史与许可证。按第 13.3 节从固定提交真实安装，兼容性改动限于实际依赖。uv python install 3.12 --default 引导 CPython，允许使用 python-build-standalone。Python、虚拟环境、PyPI 软件包和工具由 uv 管理，沿用 ~/.local/share/uv/{python,tools}、~/.local/bin、~/.cache/uv。Deno 提供 JavaScript、TypeScript、npm 兼容及原生软件管理，使用 ~/.cache/deno。UKI 不预装 uv、Python、pip、Conda、Deno、Node.js、npm 或 Bun。用户应用及个人状态跨重启无需 os save。
 
-### 13.5 验收与迁移
+### 13.5 扩展语言工具链
+
+复用或创建 jdx/mise 的 dsoyet/mise Fork。保留历史、许可及上游锁文件，选择与原生 Rust 兼容的稳定版本，仅做必要适配。share 使用 Cargo 从固定 Git 提交构建、安装及升级 mise 到 ~/.cargo/bin。UKI 不提供 mise 或扩展工具链。Buildroot 负责 OS、UKI、系统库、驱动和 Rust 工具链，Cargo 管理 Rust 应用及上层管理工具，uv 独占 Python 生态，Deno 提供 JavaScript、TypeScript 及 npm/JSR 兼容。mise 管理其他按需工具链，各语言应用按需使用 go install 等原生入口。
+
+本轮仅由 mise 安装官方 Go，不安装 Bun、Node.js、Zig、Java 或重复的版本管理器。保留 mise 默认的 ~/.local/share/mise 及 shims、~/.config/mise、~/.cache/mise、~/.local/state/mise，不覆盖目录变量。使用官方支持的 Nushell 集成，登录、Terminal、Niri 和 Codex 能直接调用工具链，保留 Cargo、uv 和 Deno 环境。root 维护环境不变。只改变 Home 内容时不重封 UKI。
+
+### 13.6 验收与迁移
 
 采用独立工作树、输出和测试盘，只读复用历史缓存。先完成虚拟机必要验收，记录实际耗时、复用及未通过项。仅主控可操作真机部署、格式化和重启。
 
@@ -455,4 +461,6 @@ Fork astral-sh/uv 和 denoland/deno 至 dsoyet/uv、dsoyet/deno，保留上游�
 
 补充验收只覆盖增量。T01–T03 核对 Home 直挂、身份、权限、PATH 和 Cargo 列表。T04–T06 从个人 Fork 安装 uv 和 Deno，验证 uv 管理的 CPython 3.12、JavaScript 与 TypeScript。T07–T08 核对保存的 UKI 不含个人文件，重启后应用、Python、Deno 和个人文件仍可用。复用有效的先前验证，不为此重编或重复验收基础组件。
 
-真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过后列出目标和无备份结果，取得最终确认后才可格式化该分区。允许在已核对的 ESP 上更新 Buildroot 专用 UKI 并保留上版，不修改其他分区、其他 EFI 文件、BootOrder 或 Secure Boot。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
+mise 增量 T01–T03 验证 Fork、固定版本安装和 Cargo 记录。T04–T05 通过 mise use -g go@latest 安装官方 Go 并编译运行最小程序。T06–T08 检查默认存储、正常 Nushell 中的 mise 和 go，以及 Cargo、uv、Deno 可用性。记录实测版本并合并持久性检查，不单独重启。
+
+真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过后列出目标和无备份结果，取得最终确认后才可格式化该分区。本次按最新要求不修改真实 ESP、永久 BootOrder、其他分区或 Secure Boot。保持旧系统可启动，切换至新 UKI 需要独立许可或已有兼容的启动环境。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
