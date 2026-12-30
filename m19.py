@@ -4,22 +4,30 @@ import hashlib
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import time
 
 import m10
 import remote
 import ux
 
-DIST = Path("dist/m19")
 
-
-def worker(command, sync=False):
+def worker(command, sync=False, baseline=None, stage="m19"):
     archive = None
+    prefix = ""
+    if stage == "m20":
+        prefix = """cd m20
+mkdir -p m19
+for entry in dl m2-sdk m3 m8 m11 m14 m18 m51 ux17; do
+    ln -sfn "../$entry" "$entry"
+done
+"""
     if sync:
         # Only tracked source paths. Local keys, user images and untracked
         # test inputs must never enter the builder.
         names = subprocess.check_output([
             "git", "ls-files", "-z", "--", "external/m19", "external/m16/idle.c",
+            *(["external/m20"] if stage == "m20" else []),
             "external/m17/os.rs", "external/m17/console.rs", "external/m51/process.py",
             *("external/m18/" + name for name in
               "os.patch os-update.rs profile.sh image.rs tree.rs dev.sh".split())
@@ -31,47 +39,61 @@ def worker(command, sync=False):
                 raise ValueError(f"Unexpected build input: {name}")
             key = path.relative_to("external").as_posix().removeprefix("m19/").removeprefix("m51/")
             files[key] = path
+        if baseline:
+            files["baseline.json"] = baseline
         archive = m10.archive(files)
         command = """tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tar xf - -C "$tmp"
+if test -f "$tmp/baseline.json"; then mv "$tmp/baseline.json" m19/baseline.json; fi
 rsync -rc --delete "$tmp/" m19/src/
 """ + command
-    remote.ssh(f"install -d -o 1000 -g 1000 {m10.BASE}/m19 && "
-               + shlex.join([*remote.worker("m19"), "exec 9<m19; flock -n 9\n" + command]), input=archive)
+    remote.ssh(f"install -d -o 1000 -g 1000 {m10.BASE}/{stage} && "
+               + shlex.join([*remote.worker(stage), f"exec 9<{stage}; flock -n 9\n" + prefix + command]), input=archive)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "package", "test", "run"))
     parser.add_argument("--profile", choices=("ux", "qemu"), default="qemu")
+    parser.add_argument("--m20", action="store_true")
     args = parser.parse_args()
+    stage = "m20" if args.m20 else "m19"
+    if args.m20 and subprocess.check_output(["git", "status", "--porcelain", "--", "external"]):
+        raise RuntimeError("Commit the M20 profile inputs before building")
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    out = DIST / args.profile
+    out = Path("dist") / stage / args.profile
     out.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     if args.action == "build":
-        worker(f"bash m19/src/build.sh {args.profile} {rev}", sync=True)
+        baseline = None
+        if args.m20:
+            subprocess.run([sys.executable, "external/m20/audit.py", "baseline", args.profile], check=True)
+            baseline = out / "baseline.json"
+        worker(f"bash m19/src/build.sh {args.profile} {rev}", sync=True, baseline=baseline, stage=stage)
     elif args.action == "package":
-        worker(f"bash m19/src/package.sh {args.profile} {rev}")
+        worker(f"bash m19/src/package.sh {args.profile} {rev}", stage=stage)
         names = {"buildroot.efi", "audit.json", "files.txt"}
-        ux.fetch("m19/images/SHA256SUMS", out / "SHA256SUMS")
+        images = "m20/m19/images/" if args.m20 else "m19/images/"
+        if args.m20:
+            names.add("native-sdk.cpio.zst")
+        ux.fetch(images + "SHA256SUMS", out / "SHA256SUMS")
         checks = dict(line.split()[::-1] for line in (out / "SHA256SUMS").read_text().splitlines())
         if checks.keys() != names:
-            raise ValueError("Unexpected M19 export")
+            raise ValueError("Unexpected export")
         for name in sorted(names):
             path = out / name
-            ux.fetch("m19/images/" + name, path)
+            ux.fetch(images + name, path)
             with path.open("rb") as file:
                 if hashlib.file_digest(file, "sha256").hexdigest() != checks[name]:
                     raise ValueError(f"Checksum failed for {name}")
         print("UKI bytes", (out / "buildroot.efi").stat().st_size)
     else:
-        if args.profile != "qemu":
+        if args.profile != "qemu" or args.m20:
             parser.error("Only disposable QEMU disks are supported")
         from m19vm import launch
         launch(out.resolve(), args.action == "test")
-    print(f"M19 {args.action} {time.monotonic() - start:.1f}s")
+    print(f"{stage.upper()} {args.action} {time.monotonic() - start:.1f}s")
 
 
 if __name__ == "__main__":

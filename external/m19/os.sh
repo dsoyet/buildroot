@@ -13,6 +13,10 @@ cp "$src/m18/os-update.rs" "$obj/update.rs"
 # Distinct UKI identity and gateway namespace prevent cross-layout rollback.
 sed -i 's/m18/m19/g; s/M18/M19/g; s/Run as desktop/Run as share/g' "$obj"/*.rs
 patch --batch --fuzz=0 -d "$obj" -p0 <"$src/os.patch"
+if test -f "$src/m20/sdk-init.patch"; then
+    cp "$src/m20/sdk-init.rs" "$obj/"
+    patch --batch --fuzz=0 -d "$obj" -p0 <"$src/m20/sdk-init.patch"
+fi
 rustc --edition=2024 --target x86_64-unknown-linux-gnu -C linker=x86_64-linux-gcc \
     -C opt-level=s -C panic=abort -C strip=symbols -Dwarnings "$obj/os.rs" -o "$obj/os"
 install -Dm755 "$obj/os" "$root/usr/bin/os"

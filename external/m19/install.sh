@@ -26,7 +26,7 @@ uv python install 3.12 --default
 uv venv --allow-existing --python 3.12 "$HOME/.cache/deno-build"
 uv pip install --python "$HOME/.cache/deno-build/bin/python" libclang==18.1.1
 LIBCLANG_PATH="$HOME/.cache/deno-build/lib/python3.12/site-packages/clang/native" \
-BINDGEN_EXTRA_CLANG_ARGS="-I$(gcc -print-file-name=include)" \
+BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(gcc -print-sysroot) -I$(gcc -print-file-name=include)" \
 RUSTY_V8_ARCHIVE_SHA256=b89ed93ae31c4ba66b3660b736df2a27f8e9382dceec70126f15b6b55f56bf07 \
 RUSTFLAGS='--cfg tokio_unstable' \
 cargo install --locked --git https://github.com/dsoyet/deno --rev cfe0328b8245873b9b90ea7038a313b5923dac57 --no-default-features --features deno_core/v8,v8/v8 --bin deno deno

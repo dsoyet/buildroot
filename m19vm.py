@@ -117,11 +117,11 @@ def esp(out, work):
         fs.writebytes("EFI/Linux/buildroot.efi", (out / "buildroot.efi").read_bytes())
 
 
-def command(work, desktop, test):
+def command(work, desktop, test, data=None):
     args = m18vm.command(work, False, desktop)
     args[args.index("virtio-blk-pci,drive=esp,serial=m18-esp")] = "virtio-blk-pci,drive=esp,serial=m19-esp"
     if desktop:
-        disk = work.parent / "data.raw"
+        disk = data or work.parent / "data.raw"
         if disk.is_symlink() or not disk.is_file():
             raise ValueError(f"Missing KVM test image at {disk}")
         with disk.open("rb") as file:
@@ -129,7 +129,7 @@ def command(work, desktop, test):
             sb = file.read(136)
         if sb[56:58] != b"\x53\xef" or UUID(bytes=sb[104:120]) != UUID("9873f967-b132-4fb4-86ec-61340155da86"):
             raise ValueError("Expected the M19 test ext4 UUID")
-        args += ["-drive", "file=../data.raw,format=raw,if=virtio" + (",snapshot=on" if test else "")]
+        args += ["-drive", f"file={disk.resolve()},format=raw,if=virtio" + (",snapshot=on" if test else "")]
     return args
 
 
@@ -148,15 +148,16 @@ def check_frame(work, log):
     print(f"Terminal frame verified in {png}")
 
 
-def boot(work, desktop):
+def boot(work, desktop, checks=None, data=None, extra=()):
     phase = "desktop" if desktop else "maintenance"
     log = work / f"{phase}.log"
-    checks = MAINTENANCE
-    if desktop:
-        checks = DESKTOP + DEVICE.replace("@SOURCE@", Path("external/m19/tests/codex-pty.c").read_text())
+    if checks is None:
+        checks = MAINTENANCE
+        if desktop:
+            checks = DESKTOP + DEVICE.replace("@SOURCE@", Path("external/m19/tests/codex-pty.c").read_text())
     script = (START + checks + SUCCESS).encode()
     (work / "test.raw").write_bytes(script + b" " * (-len(script) % 512))
-    args = command(work, desktop, True) + ["-drive", "file=test.raw,format=raw,if=virtio,readonly=on"]
+    args = command(work, desktop, True, data) + ["-drive", "file=test.raw,format=raw,if=virtio,readonly=on", *extra]
     start = time.monotonic()
     with log.open("wb") as output, subprocess.Popen(
         args, cwd=work, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, bufsize=0
@@ -165,7 +166,8 @@ def boot(work, desktop):
             while vm.poll() is None and time.monotonic() - start < 120:
                 buf = log.read_bytes()
                 if b"BusyBox v" in buf and b"# " in buf:
-                    print(f"{phase} shell in {time.monotonic() - start:.1f}s", flush=True)
+                    elapsed = time.monotonic() - start
+                    print(f"{phase} shell in {elapsed:.1f}s", flush=True)
                     for byte in b"exec sh /dev/vdc\n" if desktop else b"exec sh /dev/vdb\n":
                         vm.stdin.write(bytes([byte]))
                         time.sleep(0.05)
@@ -180,6 +182,7 @@ def boot(work, desktop):
                 vm.kill()
     if desktop:
         check_frame(work, log.read_bytes())
+    return elapsed
 
 
 def launch(out: Path, test: bool):

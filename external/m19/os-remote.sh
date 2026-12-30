@@ -42,6 +42,10 @@ tmp=$(mktemp -d)
     external/m18/{audit.py,dev.sh,profile.sh,os.patch,os-update.rs,image.rs,tree.rs} external/m51/process.py |
     tar -xf - -C "$tmp"
 mv "$tmp/external"/{m16,m17,m18,m51/process.py} "$tmp/external/m19/"
+if "${git[@]}" cat-file -e "$rev:external/m20"; then
+    "${git[@]}" archive "$rev" external/m20 | tar -xf - -C "$tmp"
+    mv "$tmp/external/m20" "$tmp/external/m19/"
+fi
 rsync -rcli --delete "$tmp/external/m19/" m19/src/
 bash m19/src/build.sh ux "$rev"
 bash m19/src/package.sh ux "$rev"

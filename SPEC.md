@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-当前目标为第 13 节的 M19。M0–M18.2 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 13 节为准。
+当前目标为第 14 节的 M20。M0–M19 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 14 节为准。
 
 ### 1.1 设计原则
 
@@ -464,3 +464,29 @@ Fork astral-sh/uv 和 denoland/deno 至 dsoyet/uv、dsoyet/deno，保留上游�
 mise 增量 T01–T03 验证 Fork、固定版本安装和 Cargo 记录。T04–T05 通过 mise use -g go@latest 安装官方 Go 并编译运行最小程序。T06–T08 检查默认存储、正常 Nushell 中的 mise 和 go，以及 Cargo、uv、Deno 可用性。记录实测版本并合并持久性检查，不单独重启。
 
 真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过并列出目标和无备份结果后，用户已最终授权本次格式化指定旧 p5 一次、调整 ESP 中的 Buildroot 启动文件并重启部署。不得再次格式化已迁移的 Home，不修改其他系统的启动文件、永久 BootOrder、其他分区或 Secure Boot。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
+
+## 14. M20 最小自举工具链与 UKI 精简
+
+### 14.1 系统与 Home
+
+以 main 的 M19 03e91ed 为基线，继承第 13 节身份、磁盘、会话、依赖禁令和维护接口。ESP 上自包含 UKI 保留 L0 启动、内核、驱动、固件、glibc、服务、硬件及图形运行环境，L1 保留原生 Rust、Cargo、标准库、Git、CA、SDK 初始化和系统维护能力。无 Home 时可独立进入维护环境。完整编译和链接在 SDK 初始化后可用。
+
+ext4 直挂 /home/share。L2 为独立原生 SDK 和按需安装的开发工具，L3 为应用、项目、配置、凭据和持久数据。复用已验收的 GCC、G++、Binutils、内部组件、CRT、链接脚本、头文件、静态库和开发接口，不更换 GCC、glibc、Linux headers，不重建整套 Buildroot。检查 sysroot、固定路径和 pkg-config。保留动态加载器、libgcc_s、libstdc++、Rust 和 Mesa 等实际依赖，不全局覆盖 LD_LIBRARY_PATH。优先通过 mise 按需提供 Clang 等工具，固定通过验收的版本，保留 uv 已提供的 CMake、Ninja 和 libclang。沿用 Cargo、mise、uv、Deno 职责和默认目录，不新增系统包管理器。
+
+### 14.2 初始化和迁移
+
+由 share 校验与当前 UKI 的 ABI 和工具链匹配的独立 SDK 后部署到 ~/.local/share/buildroot/sdk 下，初始化只依赖 UKI。重复执行不破坏已有 SDK 和应用。随后可按第 13 节从个人 Fork 使用 Cargo 源码安装 mise，再按需安装其他工具和应用。Nushell、Terminal、Niri、systemd 用户服务与 Codex 沙箱共享工具搜索路径，特权环境只用系统工具。复用 M19 已安装应用和缓存。os build、status、save、update、rollback 保持用法，保存始终排除 Home 内容，更新和回滚不写 Home，不激活不兼容的 SDK。用户工具变更无需保存系统。
+
+### 14.3 产物和最小验收
+
+先实测 M19，按实际文件、构建来源、ELF 依赖和动态加载区分启动、运行、Rust 自举、源码开发、按需安装和无用内容。仅裁剪确认可分离的文件。按 Profile 输出公开 UKI、独立 SDK、SHA256SUMS、文件清单和审计。记录内核、微码、压缩前后根归档、目录及各类组件体积、保留理由、SDK 占用和同条件启动与空闲内存测量。
+
+| 编号 | 必要行为 |
+| --- | --- |
+| T01–T03 | UKI 实测缩小，无盘维护，隔离空白 Home 校验和部署 SDK |
+| T04–T06 | 编译运行 C、C++、Rust/Cargo 和含原生 C 依赖的 Cargo 项目 |
+| T07–T08 | 空白 Home 从固定个人 Fork 真实 Cargo 编译安装 mise，不复制二进制或安装记录。用户级 Clang 编译运行最小程序 |
+| T09–T10 | 复用 M19 应用，Codex 沙箱可访问 Cargo、GCC、uv、Deno、mise 和 Go |
+| T11–T12 | 解包 os save 验证 Home 排除，无新增缺失动态依赖及失败服务 |
+
+合并虚拟机验证，复用 7945HX 和 CS64 及公开缓存，不重装全部应用、不做历史全量回归、硬件全测、专项性能或长测，不登录 Codex 或调用模型。虚拟机通过后准备 UX5406SA。仅主控在重新取得用户明确确认后才可替换真机 ESP 上的 UKI，保留可启动的 M19。不得格式化、清空或重新初始化 Home、修改永久 BootOrder 或写入 NVRAM。只做一次必要的集成重启，检查启动、Home、桌面、已有应用、开发链与沙箱后保持运行。M19 一次性授权已失效。

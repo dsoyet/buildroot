@@ -1,0 +1,193 @@
+"""Measure the packed UKI payload. Run baseline on CS64 and final checks on the worker."""
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import sys
+
+BINUTILS = "ar as ld nm objcopy objdump ranlib readelf size strings strip".split()
+RUST = "cargo rustc rustdoc".split()
+
+
+def component(path):
+    # Breakdown of measured bytes only. Migration decisions are made by
+    # split.py using the development overlay, with readelf checks below.
+    name = path.rsplit("/", 1)[-1]
+    if path.startswith("/usr/bin/"):
+        if name in RUST:
+            return name
+        if name in BINUTILS:
+            return "binutils"
+        if name in {"gcc", "cc", "g++", "c++", "cpp"} or name.startswith("x86_64-buildroot-linux-gnu-"):
+            return "gcc_drivers"
+    if path.startswith("/usr/lib/libLLVM.so.") and "-rust-" in path:
+        return "rust_llvm"
+    if name.startswith(("clang", "libclang", "llvm-", "libLLVM")) or "/include/llvm/" in path:
+        return "llvm_dev"
+    if path.startswith("/usr/lib/librustc_driver-"):
+        return "rustc"
+    if path.startswith("/usr/lib/rustlib/"):
+        return "rust_lld" if "/bin/" in path else "rust_std"
+    if path.startswith("/usr/libexec/gcc/"):
+        return "cc1plus" if name == "cc1plus" else "cc1" if name == "cc1" else "gcc_helpers"
+    if path.startswith(("/usr/lib/libmpc.", "/usr/lib/libmpfr.", "/usr/lib/libgmp.")):
+        return "gcc_helpers"
+    if "/include/" in path or "/include-fixed/" in path:
+        return "headers"
+    if path.endswith(".a"):
+        return "static_archives"
+    if path.endswith(".o"):
+        return "crt"
+    if path in {"/usr/lib/libc.so", "/usr/lib/libm.so", "/usr/lib/libgcc_s.so"}:
+        return "link_scripts"
+    if "pkgconf" in path or path.startswith("/usr/share/wayland"):
+        return "build_metadata"
+    if path.startswith(("/usr/lib/firmware/", "/usr/lib/modules/")):
+        return "drivers_firmware"
+    return "system"
+
+
+def inventory(sizes):
+    dirs = Counter()
+    groups = Counter(llvm_dev=0, rust_lld=0)
+    for path, size in sizes.items():
+        groups[component(path)] += size
+        parent = path.rsplit("/", 1)[0]
+        dirs["/".join(parent.split("/")[:3 if parent.startswith("/usr/") else 2]) or "/"] += size
+    return dict(payload_bytes=sum(sizes.values()), directory_bytes=dirs, component_bytes=groups,
+                gcc_binutils_bytes=sum(groups[k] for k in
+                                       ("gcc_drivers", "cc1", "cc1plus", "gcc_helpers", "binutils")),
+                rust_bytes=sum(groups[k] for k in (*RUST, "rust_std", "rust_lld", "rust_llvm")),
+                llvm_dev_bytes=groups["llvm_dev"] + groups["rust_lld"])
+
+
+def measure(path, profile, expected=None):
+    with path.open("rb") as file:
+        header = file.read(4096)
+        table = struct.unpack_from("<I", header, 60)[0] + 24 + 240
+        sections = {}
+        for i in range(11):
+            name, size, _, _, offset = struct.unpack_from("<8s4I", header, table + i * 40)
+            sections[name.rstrip(b"\0")] = (size, offset)
+        kernel_size, kernel = sections[b".linux"]
+        file.seek(kernel)
+        kernel_hash = hashlib.sha256(file.read(kernel_size)).hexdigest()
+        size, offset = sections[b".initrd"]
+        microcode = 0x14200 if profile == "ux" else 0
+        file.seek(offset + microcode)
+        frame = file.read(size - microcode)
+    return dict(profile=profile, uki_bytes=path.stat().st_size, kernel_bytes=kernel_size,
+                kernel_sha256=kernel_hash, microcode_bytes=microcode, initrd_bytes=size,
+                **archive(frame, expected))
+
+
+def archive(frame, expected):
+    if sys.version_info >= (3, 14):
+        from compression import zstd
+        data = zstd.decompress(frame)
+    else:
+        data = subprocess.check_output(["zstd", "-dc"], input=frame)
+    pos = 0
+    sizes = {}
+    names = set()
+    while True:
+        h = data[pos:pos + 110]
+        if not h.startswith(b"070701"):
+            raise ValueError("Invalid newc header")
+        end = pos + 110 + int(h[94:102], 16)
+        name = data[pos + 110:end - 1].decode()
+        if name == "TRAILER!!!":
+            break
+        names.add("/" + name)
+        length = int(h[54:62], 16)
+        if stat.S_ISREG(int(h[14:22], 16)):
+            sizes["/" + name] = length
+        pos = ((end + 3) & ~3) + ((length + 3) & ~3)
+    if expected == "saved":
+        if ("/etc/m20-saved" not in names or "/home/share" not in names
+                or any(name.startswith("/home/share/") for name in names)):
+            raise ValueError("Invalid os save persistence boundary")
+        print("M20-T11-PASS")
+    elif expected is not None and names != expected:
+        raise ValueError(f"Packed inventory differs from audited tree: {sorted(names ^ expected)[:10]}")
+    return dict(zstd_bytes=len(frame), newc_bytes=len(data), **inventory(sizes))
+
+
+def baseline(profile):
+    base = Path("dist/m19") / profile
+    out = Path("dist/m20") / profile
+    out.mkdir(parents=True, exist_ok=True)
+    sums = dict(line.split()[::-1] for line in (base / "SHA256SUMS").read_text().splitlines())
+    for name in ("audit.json", "buildroot.efi"):
+        with (base / name).open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest() != sums[name]:
+                raise ValueError(f"Invalid M19 baseline {name}")
+    stats = measure(base / "buildroot.efi", profile)
+    stats.update(sha256=sums["buildroot.efi"], home_sdk_bytes=0,
+                 elf=json.loads((base / "audit.json").read_text())["elf"])
+    (out / "baseline.json").write_text(json.dumps(stats, indent=2, sort_keys=True) + "\n")
+    print({key: value for key, value in stats.items() if key != "elf"})
+
+
+def package(profile):
+    sdk = Path("m19/sdk")
+    out = Path("m19/images")
+    subprocess.run([sys.executable, "-B", "m19/src/audit.py", profile, sdk], check=True)
+    path = out / "audit.json"
+    report = json.loads(path.read_text())
+    names = (out / "files.txt").read_text().splitlines()
+    native = [name.removeprefix("/sdk") for name in names if name.startswith("/sdk/")]
+    # tree.rs leaves /dev empty and emits the attribute table in both
+    # archives. The SDK installer consumes this table during unpacking.
+    root = [name for name in names if not name.startswith(("/sdk/", "/dev/"))]
+    for name in ("sdk-init", "rustc", "cargo", "git"):
+        if "/usr/bin/" + name not in root:
+            raise ValueError(f"Missing bootstrap tool {name}")
+    for name in ("cc", "gcc", "g++", "pkg-config", *BINUTILS):
+        if "/usr/bin/" + name not in native:
+            raise ValueError(f"Missing SDK tool {name}")
+    for name in root:
+        if (component(name) not in ("rustc", "cargo", "rust_std", "rust_llvm", "rust_lld", "system", "drivers_firmware")
+                or name.endswith(("/cmake", "/ninja", "/make", "/gdb", "/native-sdk.cpio.zst"))):
+            raise ValueError(f"Unexpected development file in UKI: {name}")
+    (out / "files.txt").write_text("".join(name + "\n" for name in root))
+    frame = (out / "native-sdk.cpio.zst").read_bytes()
+    digest = hashlib.sha256(frame).hexdigest()
+    if Path("m19/root/usr/lib/native-sdk.sha256").read_text().strip() != digest:
+        raise ValueError("SDK digest does not match UKI")
+    target = report["target"]
+    moved = "gcc binutils gmp mpc mpfr pkgconf libcap ffmpeg vulkan-headers vulkan-sdk wayland-protocols libpthread-stubs"
+    report["sdk"] = dict(sha256=digest, files=native, **archive(frame, set(native) | {"/.m19-xattrs"}),
+                         packages={key: target.pop(key) for key in moved.split()})
+    target.update(os="M20", gcc_runtime="15.3.0", llvm_runtime="23.1 (rustc)")
+    for field in ("elf", "library_strings"):
+        items = report[field]
+        report["sdk"][field] = {name[4:]: items.pop(name) for name in list(items) if name.startswith("/sdk/")}
+    report["m20"] = current = measure(out / "buildroot.efi", profile, set(root))
+    current["home_sdk_bytes"] = report["sdk"]["payload_bytes"]
+    old = Path("m19/baseline.json")
+    if old.exists():
+        report["m19"] = before = json.loads(old.read_text())
+        if (before["profile"] != profile or before["kernel_sha256"] != current["kernel_sha256"]
+                or current["uki_bytes"] >= before["uki_bytes"]):
+            raise ValueError("Incorrect M19 baseline or no UKI reduction")
+        changes = {key: current[key] - before[key] for key in current if key.endswith("_bytes")
+                   and isinstance(current[key], int)}
+        for key in ("directory_bytes", "component_bytes"):
+            changes[key] = {k: current[key].get(k, 0) - before[key].get(k, 0)
+                            for k in current[key].keys() | before[key].keys()}
+        report["delta_bytes"] = changes
+    print(current)
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "baseline":
+        baseline(sys.argv[2])
+    elif sys.argv[1] == "saved":
+        measure(Path(sys.argv[2]), "qemu", "saved")
+    else:
+        package(sys.argv[1])

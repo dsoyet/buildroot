@@ -10,6 +10,7 @@ import sys
 from process import FORBIDDEN, SOFTWARE
 
 profile = sys.argv[1]
+sdk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 root, out = map(Path, ("m19/root", "m19/images"))
 base = json.loads(Path("m19/input/audit.json").read_text())
 apps = "nu niri terminal zed files pinyin player panel codex-acp codex bwrap node npm bun deno mise go uv uvx pip python python3".split()
@@ -88,6 +89,10 @@ def resolve(path):
 
 
 scan(root, "/")
+if sdk is not None:
+    # Separate namespace for SDK RPATH resolution. Never use it as a
+    # default search path of a program in the system image.
+    scan(sdk, "/sdk/")
 
 checked = set()
 
@@ -122,9 +127,14 @@ for path in files:
     if (path.startswith(("/mnt/", "/home/", "/data/")) or path == "/data"
             or (path.startswith(("/usr/bin/", "/usr/libexec/")) and Path(path).name in apps)):
         errors.append("User content: " + path)
-for tool in "cargo rustc git cc g++ ld pkgconf os sshd ssh-keygen".split():
+for tool in "cargo rustc git os sshd ssh-keygen".split():
     if "/usr/bin/" + tool not in files:
         errors.append("Missing " + tool)
+for tool in "cc g++ ld pkgconf".split():
+    path = "/usr/bin/" + tool
+    if (("/sdk" if sdk is not None else "") + path not in files
+            or (sdk is not None and path in files)):
+        errors.append("Missing or misplaced " + tool)
 if privileged != base["privileged"] or (root / "usr/bin/busybox").stat().st_mode & 0o7777 != 0o755:
     errors.append("Privilege mismatch")
 if firmware != (base["firmware"] if profile == "ux" else {}):

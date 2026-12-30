@@ -334,3 +334,15 @@ tasks:
     interactive: true
     cmds:
       - uv run --no-project --with pyfatfs --with "setuptools<81" python m19.py run
+  m20:build:
+    cmds:
+      - uv run --no-project python m19.py build --m20 --profile {{default "qemu" .PROFILE}}
+  m20:package:
+    cmds:
+      - uv run --no-project python m19.py package --m20 --profile {{default "qemu" .PROFILE}}
+  m20:kvm:
+    cmds:
+      - uv run --no-project python m20kvm.py
+  m20:test:
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m20vm.py {{default "m20" .MODE}}
