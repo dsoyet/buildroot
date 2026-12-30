@@ -28,6 +28,26 @@ task m18:run
 
 仅主控获确认后在指定 UX5406SA 的 NixOS Live 执行。先对照第 8、12 节核对分区、凭据权限、旧镜像和固件。将公开 UX 输出、external/m10/probe.sh、external/m18/{migrate,live}.sh 放在 Live 的 /tmp/m18.XXXXXX 私有内存目录。bash live.sh check 只在内存中试生成，bash live.sh deploy 需全新的同类目录和单独授权。脚本针对本次旧镜像对及缺失 Buildroot 启动项的现场，不能作为通用安装器。p5 仅新增 /desktop 和根用户独占的 /.m18-recovery，保留原系统及用户文件。原浏览器资料和旧回滚仓仍留在原树。仅迁移工作副本中的 Zed 路径和用户 Shell。首次启动暂时屏蔽 Niri，确认远程维护后在 RAM 中移除 /etc/systemd/system/niri.service 到 /dev/null 的链接并 os save，之后启动桌面。仅用经验证的专用启动项和一次性 BootNext。若失败，停止重启，用 Live 核对 p5 恢复目录中的 M17 EFI 和原系统树。禁止照抄历史启动项编号。
 
+### M18 验收记录
+
+2026-12-30，发布镜像源码为 4e3c12c。两种 Profile 的增量构建和封装在 7945HX 分别用时 4 秒和 9 秒，不含首次缓存准备、传输和应用增量编译。Files、Terminal、Panel 首次增量分别约 36、18、29 秒。未重编 Chromium、Zed、GCC 或 Mesa。M17 的内核、17 个固件文件和设备模块仅在 UX 上沿用。此次未测量真机内核启动至登录的精确时间。
+
+| 项目 | QEMU | UX5406SA |
+| --- | ---: | ---: |
+| 公开 UKI 字节 | 342328832 | 358156288 |
+| 根树和应用清单条目 | 5468 | 5659 |
+| 用户态 ELF | 275 | 277 |
+| 空闲 MemTotal − MemAvailable，KiB | 1148352 | 2096908 |
+
+WHPX 4 vCPU、16 GiB，无数据盘进入维护环境时取内存样本。真机在带 Niri 和 Zed 的桌面取样。上述内存包含系统及内存根。清单以公开树为准，不导出私有配置。包版本由已固定的旧清单和新增工具链元数据合并，虚拟包保留原标记。
+
+- T01–T04 通过。EDK II 直接启动，PID 1 为 systemd，RAM 根可写。无数据盘时有维护 Shell、DHCP、DNS 和 SSH。外部 ext4 只挂载一次，标记重启后可读。
+- T05–T08 通过。desktop 完成离线 Cargo 安装、运行和卸载，Rust 调用原生 C++ 并链接 Wayland 和 Vulkan。Niri 窗口列表确认 Terminal，进程来自数据盘，Nu、Zed 正常启动。Terminal 的 winit/wgpu 进程加载 Virtio Vulkan。
+- T09–T14 通过本阶段必要检查。公开镜像的文件、ELF 依赖、动态库引用、ICD、固件、权限及凭据检查通过。仅保留原 D-Bus helper 特权。保存后检查增改删、SSH 公钥、machine-id、合成 Wi-Fi 和用户数据；合成新版在本地合并，拒绝在新版启动前保存，回滚后重新启动并确认应用及数据盘标记保留。未做写盘断电、全量动态调用或并发数据库压力测试。最终 task m18:test 用时 133.9 秒，五次从启动虚拟机至维护 Shell 分别为 9.2、9.1、9.5、8.8、9.1 秒。
+- Zenbook 首次迁移的私有 UKI 为 358627840 字节。原 Buildroot 启动项已不存在，获授权后以 create-only 创建 Boot0003，两次使用 BootNext，BootOrder 保持 0001,0000，Secure Boot 未变。真机从保存后的 UKI 重启，身份吻合，确认 Xe、eDP 连接、键盘和触控板枚举、Wi-Fi、SSH、Cargo、rustc、数据盘桌面与 Intel ANV。os status 通过受限 SSH 查询成功。ALSA 已完成双声道播放，未确认实际听感。用户确认桌面和最终关机，无失败单元。未人工逐键、逐手势测试，未在真机执行完整远程更新或回滚。
+- 第一次维护 Shell 退出等待约 90 秒。后续源码将终止信号改为 SIGHUP，真机通过 /run 临时覆盖验证退出成功。已保存的 4e3c12c 尚未包含该修正，下次维护发布生效。固件启动项编号属于本次现场，不能假定永远不变。迁移保留原仓库工作副本，使用新远程构建流程前需切换到含 M18 的已提交版本。
+
+
 ## 历史状态
 
 - [M14–M17 Zenbook S 14](#m14m17-zenbook-s-14) 已在线部署。支持原生播放器、状态栏与设置、睡眠管理和从笔记本发起的增量更新。固件菜单仍可选择 Buildroot 0001，永久顺序保持 0003,0000。

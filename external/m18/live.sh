@@ -30,7 +30,17 @@ cb65e7641e7fcf4f334e0c703b4ae08e934953e3e56cde62949179ba3b4b0f0e  esp/EFI/Linux/
 d0c9d37a6704ca05ac1731dee73c715ee77dbb998afdcc8b126754c77fc4e38b  esp/EFI/Linux/buildroot-previous.efi
 EOF
 # UX17 template ends exactly after the early microcode (PE .initrd prefix).
-tail -c +7378433 buildroot.efi | zstd -dc | (cd tree && cpio -idmu --quiet --no-absolute-filenames)
+# Exclude PE FileAlignment padding and finish decoding before consuming newc.
+word() { od -An -tu4 -j "$1" -N4 buildroot.efi | xargs; }
+section=$(( $(word 60) + 24 + 240 + 10*40 ))
+test "$(od -An -tc -j "$section" -N7 buildroot.efi | tr -d '[:space:]')" = .initrd
+offset=$(word "$((section+20))")
+size=$(word "$((section+8))")
+test "$((offset+0x14200))" = 7378432
+dd if=buildroot.efi bs=1M iflag=skip_bytes,count_bytes skip=7378432 count="$((size-0x14200))" status=none |
+    zstd -dc >root.cpio
+(cd tree && cpio -idmu --quiet --no-absolute-filenames <../root.cpio)
+rm root.cpio
 image=(tree/usr/lib/ld-linux-x86-64.so.2 --library-path "$PWD/tree/usr/lib" tree/usr/libexec/m18)
 "${image[@]}" verify buildroot.efi >/dev/null
 test ! -s tree/.m18-xattrs

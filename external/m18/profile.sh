@@ -42,6 +42,7 @@ Description=M18 local VM maintenance
 After=systemd-user-sessions.service
 [Service]
 ExecStart=/bin/sh -i
+KillSignal=SIGHUP
 Environment=HOME=/root PATH=/usr/bin
 StandardInput=tty-force
 StandardOutput=tty
@@ -62,6 +63,7 @@ After=systemd-user-sessions.service
 User=desktop
 Environment=HOME=/home/desktop PATH=/usr/bin
 ExecStart=/bin/sh -i
+KillSignal=SIGHUP
 StandardInput=tty
 StandardOutput=tty
 StandardError=tty
