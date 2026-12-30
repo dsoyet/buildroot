@@ -40,7 +40,10 @@ else
 fi
 (
     cd "$root"
-    rm -f init etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service
+    # The UKI never serializes the contents of the devtmpfs mount point.
+    rm -f dev/{fd,stdin,stdout,stderr} init \
+        etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service \
+        etc/systemd/system/sockets.target.wants/systemd-report-sign-plain.socket
     mkdir -p boot home etc/systemd/system/getty.target.wants
     chmod 700 root
     sed -i 's/^root:[^:]*/root:*/' etc/shadow
