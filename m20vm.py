@@ -60,7 +60,11 @@ desktop /bin/sh -ec '
 def maintenance(stage):
     work = Path(mkdtemp(prefix=stage + "-", dir=OUT))
     m19vm.esp(OLD if stage == "m19" else OUT, work)
-    elapsed = m19vm.boot(work, False, m19vm.MAINTENANCE + IDLE)
+    checks = m19vm.MAINTENANCE
+    if stage == "m21":
+        checks = checks.replace("cargo --version && rustc --version",
+                                "! command -v cargo && ! command -v rustc && ! command -v gcc && os version")
+    elapsed = m19vm.boot(work, False, checks + IDLE)
     log = (work / "maintenance.log").read_text(errors="replace")
     total, available = map(int, re.findall(r"^Mem(?:Total|Available):\s+(\d+)", log, re.M))
     stats = dict(shell_seconds=round(elapsed, 3), total_kib=total, available_kib=available,
@@ -70,9 +74,47 @@ def maintenance(stage):
     return work
 
 
-def desktop():
+def migrate():
+    script = "mkdir -p /run/m21\n"
+    for name in ("bootstrap.sh", "rustup.sh", "shims.sh"):
+        content = (Path("external/m21") / name).read_text()
+        script += f"cat > /run/m21/{name} <<'END_SCRIPT'\n{content}\nEND_SCRIPT\n"
+    return script + r"""
+desktop /bin/sh -ec '
+    set -a
+    . /etc/share.env
+    set +a
+    cd "$HOME"
+    cp .cargo/.crates.toml /tmp/before.toml
+    cp .cargo/.crates2.json /tmp/before.json
+    sh /run/m21/bootstrap.sh
+    diff /tmp/before.toml .cargo/.crates.toml
+    diff /tmp/before.json .cargo/.crates2.json
+    cargo install --list >/tmp/records
+    test "$(grep -c "^.* v[0-9]" /tmp/records)" = 12
+    for app in bwrap codex deno files mise niri nu panel pinyin player terminal uv uvx; do
+        test -x ".cargo/bin/$app"
+    done
+    /usr/bin/desktop-shell -c "rustc --version; cargo --version; gcc --version"
+    echo M21-T08-PASS
+    unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
+    export CODEX_HOME="$XDG_RUNTIME_DIR/codex-test"
+    mkdir "$CODEX_HOME" src/m21-sandbox
+    cd src/m21-sandbox
+    git init -q
+    codex sandbox -- /bin/sh -ec "
+        rustc --version
+        cargo --version
+        gcc --version
+        mise current rust"
+    test ! -e "$CODEX_HOME/auth.json"
+    echo M21-T09-PASS'
+"""
+
+
+def desktop(stage):
     work = Path(mkdtemp(prefix="desktop-", dir=OUT))
-    print(f"M20 WHPX snapshot in {work}", flush=True)
+    print(f"WHPX snapshot in {work}", flush=True)
     m19vm.esp(OUT, work)
     sdk = (OUT / "native-sdk.cpio.zst").read_bytes()
     digest = hashlib.sha256(sdk).hexdigest()
@@ -81,17 +123,23 @@ def desktop():
     checks = m19vm.DESKTOP.replace(
         "/mise/shims:/usr/bin$", f"/mise/shims:/home/share/.local/share/buildroot/sdk/{digest}/usr/bin:/usr/bin$"
     )
-    checks += TOOLS.replace("@SIZE@", str(len(sdk))).replace("@DIGEST@", digest) + SERVICES
+    tools = TOOLS
+    if stage == "m21":
+        checks = checks.replace("^PATH=/home/share/.cargo", "^PATH=/home/share/.local/share/buildroot/rust-shims:/home/share/.cargo")
+        tools = tools.split("desktop /usr/bin/desktop-shell")[0] + migrate()
+    checks += tools.replace("@SIZE@", str(len(sdk))).replace("@DIGEST@", digest) + SERVICES
     m19vm.boot(work, True, checks, OLD / "data.raw",
-               ["-drive", "file=sdk.raw,format=raw,if=virtio,readonly=on"])
-    print("M20 WHPX T09 T10 and service checks passed")
+               ["-drive", "file=sdk.raw,format=raw,if=virtio,readonly=on"], timeout=600 if stage == "m21" else 120)
+    print("WHPX desktop and service checks passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("m19", "m20", "desktop"))
+    parser.add_argument("stage", choices=("m19", "m20", "desktop", "m21"))
     stage = parser.parse_args().stage
+    if stage == "m21":
+        OUT = Path("dist/m21/qemu").resolve()
     if stage != "desktop":
         maintenance(stage)
     if stage != "m19":
-        desktop()
+        desktop(stage)

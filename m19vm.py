@@ -148,7 +148,7 @@ def check_frame(work, log):
     print(f"Terminal frame verified in {png}")
 
 
-def boot(work, desktop, checks=None, data=None, extra=()):
+def boot(work, desktop, checks=None, data=None, extra=(), timeout=120):
     phase = "desktop" if desktop else "maintenance"
     log = work / f"{phase}.log"
     if checks is None:
@@ -175,7 +175,7 @@ def boot(work, desktop, checks=None, data=None, extra=()):
                 time.sleep(0.2)
             else:
                 raise RuntimeError(f"No serial shell. Check {log}")
-            if vm.wait(timeout=120) or b"\nM19-OK\r" not in log.read_bytes():
+            if vm.wait(timeout=timeout) or b"\nM19-OK\r" not in log.read_bytes():
                 raise RuntimeError(f"Check {log}")
         finally:
             if vm.poll() is None:

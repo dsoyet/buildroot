@@ -346,3 +346,15 @@ tasks:
   m20:test:
     cmds:
       - uv run --no-project --with pyfatfs --with "setuptools<81" python m20vm.py {{default "m20" .MODE}}
+  m21:build:
+    cmds:
+      - uv run --no-project python m19.py build --m21 --profile {{default "qemu" .PROFILE}}
+  m21:package:
+    cmds:
+      - uv run --no-project python m19.py package --m21 --profile {{default "qemu" .PROFILE}}
+  m21:kvm:
+    cmds:
+      - uv run --no-project python m20kvm.py m21
+  m21:test:
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m20vm.py m21

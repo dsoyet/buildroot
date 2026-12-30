@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-当前目标为第 14 节的 M20。M0–M19 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 14 节为准。
+当前目标为第 15 节的 M21。M0–M20 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 15 节为准。
 
 ### 1.1 设计原则
 
@@ -496,3 +496,36 @@ ext4 直挂 /home/share。L2 为独立原生 SDK 和按需安装的开发工具�
 用户已确认本次 M20 部署及一次重启。今后任务涉及同一台 UX5406SA 的同范围系统部署时，虚拟机必要验收通过后，主控可直接完成匹配的 SDK 部署、ESP 上 Buildroot UKI 的更新和一次必要的集成重启，无需再次请求用户审批。此次保留可启动的 M19，后续更新均保留可启动的上一版。核对机型、磁盘、分区、活动镜像、来源、摘要、空间和系统状态的要求继续有效。检查失败或发生冲突时停止，不自动重复重启。
 
 不得格式化、清空或重新初始化 Home、修改永久 BootOrder 或写入 NVRAM。不改其他启动文件。检查启动、Home、桌面、已有应用、开发链与沙箱后保持运行。M19 一次性授权已失效。
+
+## 15. M21 官方 Rustup 与 mise
+
+本节完整替换此前 M21 设计。以 GitHub main 的 3425620 和已部署的 M20 为基线，沿用第 13、14 节未变的边界。
+
+### 15.1 基础系统和 SDK
+
+ESP 上的 buildroot.efi 仅负责基础系统、挂载 Home、开发环境初始化及维护。复用已验收的内核、systemd、glibc、Mesa、Vulkan、驱动、固件、网络、SSH、音频、Git、CA 和构建缓存。取消 Buildroot 目标 Rust 的构建、打包及维护。UKI 不含 Rustup、rustc、Cargo、rustdoc、Rust sysroot、标准库、开发库、编译器驱动、专用 LLVM 和 LLD 或 GCC 开发工具链。按 ELF 和实际运行依赖保留共享运行库。构建机按需沿用已有 Rust，宿主工具不得进入目标镜像。不新增通用包管理器，不恢复 Zed、Codex ACP、Chromium、Node.js。
+
+在 ext4 /home/share 下沿用 ~/.local/share/buildroot/sdk 的摘要隔离、校验和初始化。直接复用 M20 GCC/G++ 15.3.0、Binutils 2.46.1、头文件、CRT、静态库和 pkg-config，不重编、不换 Conda。native-sdk.cpio.zst 剔除 rustdoc 等 Rust 专用载荷和引用，不引入 LLVM 开发链。兼容性按系统 ABI 校验，独立于 Rust 版本。保留旧 SDK 和 M20 回滚镜像。
+
+### 15.2 用户工具链
+
+挂载后由 share 初始化 SDK。空白 Home 仅依赖基础系统下载并校验官方 rustup-init，使用 minimal、--no-modify-path 及核实发布的 x86_64-unknown-linux-gnu Rust 1.100.0，禁止自动换版、额外组件和交叉目标。官方工具链是第 13.3 节源码安装规则的自举例外。随后复用 M20 的临时 CMake、Ninja 资源，通过 Cargo 从固定 dsoyet/mise 源码安装 2026.12.21，再用 mise 选择 Rust，最后按需安装其他应用。已有 mise 直接使用。
+
+Rustup 负责下载和安装，mise 负责全局与项目版本选择、升级（mise upgrade rust，跨系列调整声明）及 Go、Clang、Zig 等按需工具。Cargo 管理普通 Rust 应用、桌面、Codex、mise、uv 和 Deno，uv 管理 Python，Deno 管理 JS/TS。Rust 和其他用户工具升级不重建 UKI 或 SDK。保留默认 ~/.rustup、~/.cargo/{bin,registry,git}、~/.local/share/{mise,uv}、~/.cache/deno、~/src 和个人配置、凭据与持久化数据。不得迁移、清空或覆盖既有 Cargo 应用及记录。清除过时系统 Rust 路径，协调 mise、Rustup 代理及 SDK 的 PATH，覆盖 Nu、Terminal、Niri、systemd 用户服务与 Codex 沙箱。禁止全局 LD_LIBRARY_PATH。
+
+沿用 os build、status 和 7945HX 受限远程构建。系统维护独立于用户工具链。无 Home 或未初始化时允许 Rust/Cargo 缺失。os save 排除整个 Home，update 和 rollback 不写用户盘。
+
+### 15.3 验收、部署和交付
+
+四席位分别负责主控集成、系统裁剪审计、SDK 与 Rustup/mise、用户环境与维护。构建输出互斥。仅做必要增量验收，不重复历史全测、硬件验收、应用重装、性能或长稳测试，不登录 Codex 或调用模型。
+
+| 编号 | 通过条件 |
+| --- | --- |
+| T01–T02 | 两种 UKI 无开发链，无盘启动及维护 Shell 正常 |
+| T03–T05 | 在隔离虚拟机空白 Home 部署 SDK、从零安装官方 Rust、真实 Cargo 编译安装个人 Fork 的 mise。可复用公开下载缓存 |
+| T06–T07 | 核对 mise ls、Rustup 活动版本、rustc、Cargo、sysroot，编译运行 Rust、C、C++ 及带原生依赖的 Rust（可与 T05 合并） |
+| T08–T10 | 已有桌面、12 个 Cargo 包、13 个程序和安装记录保持，Codex 沙箱直用 Rust、Cargo、GCC、mise。解包验证 os save 排除 Home，保留 M20 回滚 |
+
+虚拟机通过后按第 14.4 节仅主控串行操作 UX5406SA。核实设备、活动系统、来源、摘要、空间和状态，保留 M20，先在现有 Home 初始化 Rustup 并用已有 mise 管理，核对 SDK 与应用，再用 os update 和一次集成重启切换，检查桌面、Home、开发链与沙箱后保持运行。禁止格式化、删除用户数据、改永久 BootOrder、写 NVRAM 或破坏回滚。
+
+dist/m21/ux/ 提供 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.json 和 files.txt。记录与 M20 对比的两版 UKI、UX 解压归档、Rust LLVM 和 LLD、SDK、Home 官方工具链占用、Cargo 应用数量及最小验收结果。同步 GitHub main。

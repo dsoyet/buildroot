@@ -1,11 +1,15 @@
 #!/bin/sh
-# Run inside M19 as share. Standard Cargo owns upgrades and removal.
+# Fresh Home only, as share. On M21, initialize the SDK first and pass the
+# temporary M20 CMake/Ninja directory as the first argument.
 set -eu
 grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000[[:space:]]' /proc/self/status
 grep -q ' /home/share ext4 rw,' /proc/mounts
 set -a
 . /etc/share.env
 set +a
+if [ ! -x /usr/bin/cargo ]; then
+    sh "$(dirname "$0")/../m21/bootstrap.sh" "$@"
+fi
 cd "$HOME/src"
 export CARGO_TARGET_DIR="$HOME/.cache/cargo-target"
 
@@ -31,8 +35,10 @@ RUSTY_V8_ARCHIVE_SHA256=b89ed93ae31c4ba66b3660b736df2a27f8e9382dceec70126f15b6b5
 RUSTFLAGS='--cfg tokio_unstable' \
 cargo install --locked --git https://github.com/dsoyet/deno --rev cfe0328b8245873b9b90ea7038a313b5923dac57 --no-default-features --features deno_core/v8,v8/v8 --bin deno deno
 
-CMAKE_GENERATOR=Ninja uv run --no-project --python 3.12 --with cmake==4.5.2 --with ninja==1.13.2 -- \
-cargo install --locked --git https://github.com/dsoyet/mise --rev 06ae35f6bab6d2992cc55ce8121f9fc75afcd597 --no-default-features --features rustls,vfox/vendored-lua --bin mise mise
+if [ ! -x "$HOME/.cargo/bin/mise" ]; then
+    CMAKE_GENERATOR=Ninja uv run --no-project --python 3.12 --with cmake==4.5.2 --with ninja==1.13.2 -- \
+    cargo install --locked --git https://github.com/dsoyet/mise --rev 06ae35f6bab6d2992cc55ce8121f9fc75afcd597 --no-default-features --features rustls,vfox/vendored-lua --bin mise mise
+fi
 
 # Follow the upstream Nushell setup. Preserve unrelated user configuration.
 config=$(nu -n -c 'print $nu.default-config-dir')

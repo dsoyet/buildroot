@@ -10,3 +10,8 @@ chmod 644 usr/lib/native-sdk.sha256
 sdk=/home/share/.local/share/buildroot/sdk/$2
 grep -q '^PATH=.*:/usr/bin$' etc/share.env
 sed -i "/^PATH=/s|:/usr/bin$|:$sdk/usr/bin:/usr/bin|" etc/share.env
+if test -d ../src/m21; then
+    # Prioritize mise for Rust only. Its full shims directory can also
+    # contain every Cargo-installed application, including mise itself.
+    sed -i 's|^PATH=|PATH=/home/share/.local/share/buildroot/rust-shims:|' etc/share.env
+fi

@@ -15,8 +15,8 @@ import ux
 def worker(command, sync=False, baseline=None, stage="m19"):
     archive = None
     prefix = ""
-    if stage == "m20":
-        prefix = """cd m20
+    if stage in ("m20", "m21"):
+        prefix = f"""cd {stage}
 mkdir -p m19
 for entry in dl m2-sdk m3 m8 m11 m14 m18 m51 ux17; do
     ln -sfn "../$entry" "$entry"
@@ -27,7 +27,8 @@ done
         # test inputs must never enter the builder.
         names = subprocess.check_output([
             "git", "ls-files", "-z", "--", "external/m19", "external/m16/idle.c",
-            *(["external/m20"] if stage == "m20" else []),
+            *(["external/m20"] if stage != "m19" else []),
+            *(["external/m21"] if stage == "m21" else []),
             "external/m17/os.rs", "external/m17/console.rs", "external/m51/process.py",
             *("external/m18/" + name for name in
               "os.patch os-update.rs profile.sh image.rs tree.rs dev.sh".split())
@@ -56,26 +57,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "package", "test", "run"))
     parser.add_argument("--profile", choices=("ux", "qemu"), default="qemu")
-    parser.add_argument("--m20", action="store_true")
+    versions = parser.add_mutually_exclusive_group()
+    for stage in ("m20", "m21"):
+        versions.add_argument("--" + stage, dest="stage", action="store_const", const=stage, default="m19")
     args = parser.parse_args()
-    stage = "m20" if args.m20 else "m19"
-    if args.m20 and subprocess.check_output(["git", "status", "--porcelain", "--", "external"]):
-        raise RuntimeError("Commit the M20 profile inputs before building")
+    stage = args.stage
+    if stage != "m19" and subprocess.check_output(["git", "status", "--porcelain", "--", "external"]):
+        raise RuntimeError(f"Commit the {stage} profile inputs before building")
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     out = Path("dist") / stage / args.profile
     out.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     if args.action == "build":
         baseline = None
-        if args.m20:
-            subprocess.run([sys.executable, "external/m20/audit.py", "baseline", args.profile], check=True)
+        if stage != "m19":
+            subprocess.run([sys.executable, "external/m20/audit.py", "baseline", args.profile, stage], check=True)
             baseline = out / "baseline.json"
         worker(f"bash m19/src/build.sh {args.profile} {rev}", sync=True, baseline=baseline, stage=stage)
     elif args.action == "package":
         worker(f"bash m19/src/package.sh {args.profile} {rev}", stage=stage)
         names = {"buildroot.efi", "audit.json", "files.txt"}
-        images = "m20/m19/images/" if args.m20 else "m19/images/"
-        if args.m20:
+        images = "m19/images/"
+        if stage != "m19":
+            images = stage + "/" + images
             names.add("native-sdk.cpio.zst")
         ux.fetch(images + "SHA256SUMS", out / "SHA256SUMS")
         checks = dict(line.split()[::-1] for line in (out / "SHA256SUMS").read_text().splitlines())
@@ -89,7 +93,7 @@ def main():
                     raise ValueError(f"Checksum failed for {name}")
         print("UKI bytes", (out / "buildroot.efi").stat().st_size)
     else:
-        if args.profile != "qemu" or args.m20:
+        if args.profile != "qemu" or stage != "m19":
             parser.error("Only disposable QEMU disks are supported")
         from m19vm import launch
         launch(out.resolve(), args.action == "test")

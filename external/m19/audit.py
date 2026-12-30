@@ -12,6 +12,7 @@ from process import FORBIDDEN, SOFTWARE
 profile = sys.argv[1]
 sdk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 root, out = map(Path, ("m19/root", "m19/images"))
+m21 = Path("m19/src/m21").is_dir()
 base = json.loads(Path("m19/input/audit.json").read_text())
 apps = "nu niri terminal zed files pinyin player panel codex-acp codex bwrap node npm bun deno mise go uv uvx pip python python3".split()
 removed = re.compile(
@@ -127,7 +128,9 @@ for path in files:
     if (path.startswith(("/mnt/", "/home/", "/data/")) or path == "/data"
             or (path.startswith(("/usr/bin/", "/usr/libexec/")) and Path(path).name in apps)):
         errors.append("User content: " + path)
-for tool in "cargo rustc git os sshd ssh-keygen".split():
+required = ["git", "os", "sshd", "ssh-keygen"]
+required.extend(["curl"] if m21 else ["cargo", "rustc"])
+for tool in required:
     if "/usr/bin/" + tool not in files:
         errors.append("Missing " + tool)
 for tool in "cc g++ ld pkgconf".split():
@@ -157,7 +160,9 @@ target["libcap"] = "2.78 (static SDK)"
 if profile == "qemu":
     for key in ("intel-gmmlib", "intel-media-driver"):
         target.pop(key)
-target.update({"rustc": "1.100.0", "cargo": "1.100.0", "rust-std": "1.100.0", "gcc": "15.3.0",
+if not m21:
+    target.update({"rustc": "1.100.0", "cargo": "1.100.0", "rust-std": "1.100.0"})
+target.update({"gcc": "15.3.0",
                "binutils": "2.46.1", "pkgconf": "2.3.0", "glibc": "2.44", "gmp": "6.3.0",
                "mpfr": "4.2.2", "mpc": "1.4.1", "zstd": "1.6.0 (static)", "os": "M19"})
 report = dict(profile=profile, target=target, firmware=firmware, elf=elf,

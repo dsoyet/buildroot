@@ -2,8 +2,8 @@
 set -euo pipefail
 test "$(id -u)" = 1000
 [[ $1 = ux || $1 = qemu ]] && [[ $2 =~ ^[[:xdigit:]]{40}$ ]] || exit 2
-case "$PWD" in /storage/brhello|/storage/brhello/os19|/storage/brhello/m20) ;; *) exit 2 ;; esac
-export PATH="$PWD/m3/rust/bin:$PWD/m51/host/bin:$PATH"
+case "$PWD" in /storage/brhello|/storage/brhello/os19|/storage/brhello/m20|/storage/brhello/m21) ;; *) exit 2 ;; esac
+export PATH="$PWD/m51/host/bin:$PATH"
 cd m19
 rm -f built
 mkdir -p input
@@ -25,13 +25,21 @@ fi
 rm -rf m19/root m19/dev
 mkdir m19/root
 zstdcat m19/input/root.tar.zst | tar -C m19/root --xattrs --acls --no-same-owner -xpf -
-bash m19/src/dev.sh m19/dev
-rsync -a m19/dev/ m19/root/
+# M21 starts with the runtime tree alone. os.sh uses the cached host
+# compiler privately to build the maintenance programs.
+if ! test -d m19/src/m21; then
+    bash m19/src/dev.sh m19/dev
+    rsync -a m19/dev/ m19/root/
+fi
 bash m19/src/profile.sh "$1" "$2"
 bash m19/src/os.sh m19/root
 if test -d m19/src/m20; then
     rm -rf m19/sdk
-    python3 -B m19/src/m20/split.py m19/root m19/sdk
+    if test -d m19/src/m21; then
+        python3 -B m19/src/m21/sdk.py m19/root m19/sdk
+    else
+        python3 -B m19/src/m20/split.py m19/root m19/sdk
+    fi
     (cd m19/root && sha256sum usr/lib/{libc.so.6,ld-linux-x86-64.so.2,libstdc++.so.6,libgcc_s.so.1}) >m19/sdk/ABI.SHA256
     mkdir -p m19/images
     sdk=m19/images/native-sdk.cpio.zst

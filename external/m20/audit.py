@@ -9,12 +9,11 @@ import subprocess
 import sys
 
 BINUTILS = "ar as ld nm objcopy objdump ranlib readelf size strings strip".split()
-RUST = "cargo rustc rustdoc".split()
+RUST = "cargo rustc rustdoc rustup rustup-init".split()
 
 
 def component(path):
-    # Breakdown of measured bytes only. Migration decisions are made by
-    # split.py using the development overlay, with readelf checks below.
+    # Used for reporting and rejecting unexpected payloads, never deletion.
     name = path.rsplit("/", 1)[-1]
     if path.startswith("/usr/bin/"):
         if name in RUST:
@@ -29,8 +28,10 @@ def component(path):
         return "llvm_dev"
     if path.startswith("/usr/lib/librustc_driver-"):
         return "rustc"
-    if path.startswith("/usr/lib/rustlib/"):
+    if path == "/usr/lib/rustlib" or path.startswith("/usr/lib/rustlib/"):
         return "rust_lld" if "/bin/" in path else "rust_std"
+    if name in ("ld.lld", "rust-lld"):
+        return "rust_lld"
     if path.startswith("/usr/libexec/gcc/"):
         return "cc1plus" if name == "cc1plus" else "cc1" if name == "cc1" else "gcc_helpers"
     if path.startswith(("/usr/lib/libmpc.", "/usr/lib/libmpfr.", "/usr/lib/libgmp.")):
@@ -52,7 +53,7 @@ def component(path):
 
 def inventory(sizes):
     dirs = Counter()
-    groups = Counter(llvm_dev=0, rust_lld=0)
+    groups = Counter(llvm_dev=0, rust_lld=0, rust_llvm=0)
     for path, size in sizes.items():
         groups[component(path)] += size
         parent = path.rsplit("/", 1)[0]
@@ -106,33 +107,71 @@ def archive(frame, expected):
         if stat.S_ISREG(int(h[14:22], 16)):
             sizes["/" + name] = length
         pos = ((end + 3) & ~3) + ((length + 3) & ~3)
-    if expected == "saved":
-        if ("/etc/m20-saved" not in names or "/home/share" not in names
+    if expected in ("saved", "m21-saved"):
+        m21 = expected == "m21-saved"
+        marker = "/etc/m21-saved" if m21 else "/etc/m20-saved"
+        if (marker not in names or "/home/share" not in names
                 or any(name.startswith("/home/share/") for name in names)):
             raise ValueError("Invalid os save persistence boundary")
-        print("M20-T11-PASS")
+        if m21:
+            check_runtime(names)
+        print("M21-T10-PASS" if m21 else "M20-T11-PASS")
     elif expected is not None and names != expected:
         raise ValueError(f"Packed inventory differs from audited tree: {sorted(names ^ expected)[:10]}")
     return dict(zstd_bytes=len(frame), newc_bytes=len(data), **inventory(sizes))
 
 
-def baseline(profile):
-    base = Path("dist/m19") / profile
-    out = Path("dist/m20") / profile
+def baseline(profile, stage="m20"):
+    previous = {"m20": "m19", "m21": "m20"}[stage]
+    base = Path("dist") / previous / profile
+    out = Path("dist") / stage / profile
     out.mkdir(parents=True, exist_ok=True)
     sums = dict(line.split()[::-1] for line in (base / "SHA256SUMS").read_text().splitlines())
-    for name in ("audit.json", "buildroot.efi"):
+    inputs = ["audit.json", "buildroot.efi"]
+    if stage == "m21":
+        inputs.append("native-sdk.cpio.zst")
+    for name in inputs:
         with (base / name).open("rb") as file:
             if hashlib.file_digest(file, "sha256").hexdigest() != sums[name]:
-                raise ValueError(f"Invalid M19 baseline {name}")
+                raise ValueError(f"Invalid {previous} baseline {name}")
+    report = json.loads((base / "audit.json").read_text())
     stats = measure(base / "buildroot.efi", profile)
-    stats.update(sha256=sums["buildroot.efi"], home_sdk_bytes=0,
-                 elf=json.loads((base / "audit.json").read_text())["elf"])
+    stats.update(sha256=sums["buildroot.efi"], home_sdk_bytes=0, elf=report["elf"])
+    if stage == "m21":
+        sdk = report["sdk"]
+        if sdk["sha256"] != sums["native-sdk.cpio.zst"]:
+            raise ValueError("Unexpected M20 SDK")
+        stats.update(home_sdk_bytes=sdk["payload_bytes"], sdk_zstd_bytes=sdk["zstd_bytes"],
+                     sdk_sha256=sdk["sha256"])
+        # Record every consumer of the compiler runtimes, including rustdoc
+        # in the old Home SDK. No retained binary may depend on either.
+        consumers = {}
+        for tree in (report, sdk):
+            for field in ("elf", "library_strings"):
+                for name, refs in tree[field].items():
+                    deps = [lib for lib in refs if lib.startswith(("libLLVM", "librustc_driver"))]
+                    if deps:
+                        consumers.setdefault(name, set()).update(deps)
+                        if component(name) not in ("rustc", "rust_lld", "rustdoc"):
+                            raise ValueError(f"Shared compiler runtime required by {name}")
+        stats["compiler_runtime_references"] = {name: sorted(libs) for name, libs in consumers.items()}
     (out / "baseline.json").write_text(json.dumps(stats, indent=2, sort_keys=True) + "\n")
     print({key: value for key, value in stats.items() if key != "elf"})
 
 
+def check_runtime(names, m21=True):
+    allowed = {"system", "drivers_firmware"}
+    if not m21:
+        allowed.update(("rustc", "cargo", "rust_std", "rust_llvm", "rust_lld"))
+    for name in names:
+        if (component(name) not in allowed
+                or name.endswith(("/cmake", "/ninja", "/make", "/gdb", "/native-sdk.cpio.zst"))):
+            raise ValueError(f"Unexpected development file in UKI: {name}")
+
+
 def package(profile):
+    m21 = Path("m19/src/m21").is_dir()
+    stage, previous = ("m21", "m20") if m21 else ("m20", "m19")
     sdk = Path("m19/sdk")
     out = Path("m19/images")
     subprocess.run([sys.executable, "-B", "m19/src/audit.py", profile, sdk], check=True)
@@ -143,16 +182,16 @@ def package(profile):
     # tree.rs leaves /dev empty and emits the attribute table in both
     # archives. The SDK installer consumes this table during unpacking.
     root = [name for name in names if not name.startswith(("/sdk/", "/dev/"))]
-    for name in ("sdk-init", "rustc", "cargo", "git"):
-        if "/usr/bin/" + name not in root:
-            raise ValueError(f"Missing bootstrap tool {name}")
+    if "/usr/bin/sdk-init" not in root:
+        raise ValueError("Missing SDK initializer")
     for name in ("cc", "gcc", "g++", "pkg-config", *BINUTILS):
         if "/usr/bin/" + name not in native:
             raise ValueError(f"Missing SDK tool {name}")
-    for name in root:
-        if (component(name) not in ("rustc", "cargo", "rust_std", "rust_llvm", "rust_lld", "system", "drivers_firmware")
-                or name.endswith(("/cmake", "/ninja", "/make", "/gdb", "/native-sdk.cpio.zst"))):
-            raise ValueError(f"Unexpected development file in UKI: {name}")
+    check_runtime(root, m21)
+    if m21:
+        for name in native:
+            if component(name).startswith(("rust", "llvm")) or component(name) == "cargo":
+                raise ValueError(f"Unexpected compiler component in SDK: {name}")
     (out / "files.txt").write_text("".join(name + "\n" for name in root))
     frame = (out / "native-sdk.cpio.zst").read_bytes()
     digest = hashlib.sha256(frame).hexdigest()
@@ -162,18 +201,22 @@ def package(profile):
     moved = "gcc binutils gmp mpc mpfr pkgconf libcap ffmpeg vulkan-headers vulkan-sdk wayland-protocols libpthread-stubs"
     report["sdk"] = dict(sha256=digest, files=native, **archive(frame, set(native) | {"/.m19-xattrs"}),
                          packages={key: target.pop(key) for key in moved.split()})
-    target.update(os="M20", gcc_runtime="15.3.0", llvm_runtime="23.1 (rustc)")
+    target.update(os=stage.upper(), gcc_runtime="15.3.0")
+    if not m21:
+        target["llvm_runtime"] = "23.1 (rustc)"
     for field in ("elf", "library_strings"):
         items = report[field]
         report["sdk"][field] = {name[4:]: items.pop(name) for name in list(items) if name.startswith("/sdk/")}
-    report["m20"] = current = measure(out / "buildroot.efi", profile, set(root))
+    report[stage] = current = measure(out / "buildroot.efi", profile, set(root))
     current["home_sdk_bytes"] = report["sdk"]["payload_bytes"]
+    if m21:
+        current["sdk_zstd_bytes"] = len(frame)
     old = Path("m19/baseline.json")
     if old.exists():
-        report["m19"] = before = json.loads(old.read_text())
+        report[previous] = before = json.loads(old.read_text())
         if (before["profile"] != profile or before["kernel_sha256"] != current["kernel_sha256"]
                 or current["uki_bytes"] >= before["uki_bytes"]):
-            raise ValueError("Incorrect M19 baseline or no UKI reduction")
+            raise ValueError(f"Incorrect {previous} baseline or no UKI reduction")
         changes = {key: current[key] - before[key] for key in current if key.endswith("_bytes")
                    and isinstance(current[key], int)}
         for key in ("directory_bytes", "component_bytes"):
@@ -186,8 +229,8 @@ def package(profile):
 
 if __name__ == "__main__":
     if sys.argv[1] == "baseline":
-        baseline(sys.argv[2])
+        baseline(*sys.argv[2:])
     elif sys.argv[1] == "saved":
-        measure(Path(sys.argv[2]), "qemu", "saved")
+        measure(Path(sys.argv[2]), "qemu", "m21-saved" if sys.argv[3:] == ["m21"] else "saved")
     else:
         package(sys.argv[1])

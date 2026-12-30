@@ -5,8 +5,8 @@ test "$(id -u)" = 1000
 [[ $PWD =~ /m19/vm-[[:alnum:]]{6}$ ]]
 stage=${1:-M19}
 base=../..
-if [[ $stage = M20 ]]; then
-    [[ $PWD = */m20/m19/vm-* ]]
+if [[ $stage = M20 || $stage = M21 ]]; then
+    [[ $PWD = */${stage,,}/m19/vm-* ]]
     base=../../..
 fi
 umask 077
@@ -24,7 +24,7 @@ mmd -i esp.raw@@1048576 ::EFI ::EFI/Linux
     grep -q '^qemu ' ../built
     (cd ../images && sha256sum -c --status SHA256SUMS)
     mcopy -i esp.raw@@1048576 ../images/buildroot.efi ::EFI/Linux/buildroot.efi
-    if [[ $stage = M20 ]]; then
+    if [[ $stage != M19 ]]; then
         cp ../images/native-sdk.cpio.zst inputs/
     fi
 ) 9<..
@@ -45,7 +45,7 @@ for cache in "$base"/{m19-a/mise/ready,m19-b/deno/cargo,m19-c/uv/cargo,m19-d/car
     fi
     for db in "$cache"/git/db/*; do
         name=$(basename "$db")
-        if [[ $stage = M20 && $name != mise-8c26082da0e91cb7 ]]; then continue; fi
+        if [[ $stage != M19 && $name != mise-8c26082da0e91cb7 ]]; then continue; fi
         case $name in
             files-9a5ccf23e612b086|panel-d4772db2961534a7|\
             mise-8c26082da0e91cb7|uv-dba0f4e6c0d8b329|deno-ea833684ab0f1537|\
@@ -100,7 +100,7 @@ boot() {
     grep -aq '^BusyBox v' "$log"
     grep -aq '^# ' "$log"
     printf "sh -ec 'mkdir /run/cache; mount -o ro,nosuid,nodev,noexec /dev/vdc /run/cache; sh /run/cache/test.sh %s'; sync; poweroff\n" "$phase" >&8
-    tail --pid="$pid" -n+1 -f "$log" | grep -a --line-buffered -E 'Installed package|^M(19|20)-|^T09 |^error:|^   Finished' || :
+    tail --pid="$pid" -n+1 -f "$log" | grep -a --line-buffered -E 'Installed package|^M(19|20|21)-|^T09 |^error:|^   Finished' || :
     wait "$pid"
     trap - EXIT
     if ! grep -aq "^$stage-$phase-PASS" "$log"; then
@@ -111,7 +111,7 @@ boot() {
     echo "$phase finished at $SECONDS s"
 }
 boot install
-if [[ $stage = M20 ]]; then
+if [[ $stage != M19 ]]; then
     mcopy -i esp.raw@@1048576 ::EFI/Linux/buildroot.efi saved.efi
 else
     boot reboot
