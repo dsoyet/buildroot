@@ -28,7 +28,7 @@ for path in etc etc/ssh root home home/desktop var/lib; do
         [[ -d $base/$path && $(realpath -e "$base/$path") = "$base/$path" ]]
     done
 done
-for path in machine-id ssh/operator.pub ssh/ssh_host_ed25519_key wpa_supplicant.conf shadow passwd group niri.kdl fstab; do
+for path in machine-id ssh/operator.pub ssh/ssh_host_ed25519_key wpa_supplicant.conf shadow passwd group niri.kdl fstab profile; do
     file=$old/etc/$path
     [[ -f $file && ! -L $file && -s $file && $(stat -c %u "$file") = 0 ]]
 done
@@ -47,6 +47,7 @@ project=$old/home/desktop/buildroot
     sha256sum --status -c - <<'EOF'
 43461929e9d0487f1c22111f2e1965d7e5bc4fff52033b7b20cdaf56822ddb34  etc/fstab
 28f9c0530bf259faa69a729bcc1b7a302008372eb5006efa7dbab36606a15f47  etc/niri.kdl
+61062e0475596a77a77d8d71238ed686acc6ee42836abda4abd41ea8efe6b831  etc/profile
 EOF
 )
 
@@ -54,7 +55,7 @@ EOF
 # old executable tree on p5. The independent project copy includes local edits.
 opts=(-aHAXx --numeric-ids --checksum)
 rsync "${opts[@]}" --relative \
-    --exclude=/etc/fstab --exclude=/etc/niri.kdl --exclude=/etc/shells \
+    --exclude=/etc/fstab --exclude=/etc/niri.kdl --exclude=/etc/shells --exclude=/etc/profile \
     --exclude=/etc/desktop.env --exclude=/etc/systemd/network-online.target.wants/systemd-networkd-wait-online.service \
     --exclude=/etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service \
     --exclude=/var/lib/ux\* --exclude=/var/lib/systemd/random-seed --exclude=/var/lib/systemd/coredump/\* \
@@ -75,8 +76,8 @@ settings=$tree/home/desktop/.config/zed/settings.json
 if [[ -e $settings || -L $settings ]]; then
     [[ -f $settings && $(realpath -e "$settings") = "$settings" ]]
     test "$(stat -c %u:%h "$settings")" = 1000:1
-    sed -e 's|"/usr/bin/nu"|"/usr/bin/desktop-shell"|g' \
-        -e 's|"/usr/bin/codex-acp"|"/data/desktop/cargo/bin/codex-acp"|g' "$settings" >"$tmp"
+    sed -E -e 's#("program"[[:space:]]*:[[:space:]]*)"/usr/bin/(nu|desktop-shell)"#\1"/data/desktop/cargo/bin/nu"#g' \
+        -e 's#("command"[[:space:]]*:[[:space:]]*)"/usr/bin/codex-acp"#\1"/data/desktop/cargo/bin/codex-acp"#g' "$settings" >"$tmp"
     cat "$tmp" >"$settings"
 fi
 for path in machine-id ssh/operator.pub ssh/ssh_host_ed25519_key wpa_supplicant.conf shadow group; do

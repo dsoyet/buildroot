@@ -16,7 +16,20 @@ task m18:run
 - 输出为 dist/m18/{qemu,ux}/ 下的 buildroot.efi、data.ext4.zst、SHA256SUMS、audit.json 和 files.txt。清单区分根树和 /data。数据盘是首次安装种子，禁止写到真实分区设备。归档使用 M10 PE 布局，最后一个节为微码（UX）及 Zstandard newc。操作使用未签名镜像，SHA-256 检查完整性，来源信任依赖受限 SSH 与人工确认。
 - 测试使用已有 WINQ native-min 和 EDK II，在 Windows 上强制 WHPX，使用独立的 ESP、变量文件和数据盘。公开 QEMU Profile 只用于本地验收，串口提供管理员 Shell。run 复用 run/ 内的首次启动副本，重新打包不会覆盖旧测试数据。test 创建单独目录，构造合成新版，五次冷启动验证保存、桌面、更新、回滚及恢复。日志和测试盘不提交。
 - GCC、binutils、glibc 开发文件、pkgconf、rustc、Cargo 和 rust-std 来自原 SDK、M51 sysroot、M8 ALSA SDK 及 M3 Rust。保留 rustc 自身的 LLVM 动态库。普通应用在 /data/desktop/cargo/bin，源码工作区和缓存为 /data/desktop/src、/data/desktop/cache。支持 cargo install --locked --path ./project 和 cargo install --locked --git URL --rev COMMIT。首次迁移直接复制应用，未伪造 Cargo 记录。Files、Terminal、Panel 使用原缓存和应用路径补丁增量构建。其余复用已验收产物。应用资源和首次安装的二进制需自行一并管理。Niri 缺失时保留本地 Shell，Nu 缺失时回退 sh。
-- M18 已移除 Chromium、资源、快捷键、Files 启动路径、Mozilla NSS、NSPR 和 pciutils 运行文件及开发接口。保留 glibc NSS、Files Portal、播放器需要的 libva、共享字体和硬件图形库。FFmpeg 已链接进播放器。没有浏览器替代品。ACP 仍从 Zed 启动，网页认证未测。
+- M18 已移除 Chromium、资源、快捷键、Files 启动路径、Mozilla NSS、NSPR 和 pciutils 运行文件及开发接口。保留 glibc NSS、Files Portal、播放器需要的 libva、共享字体和硬件图形库。FFmpeg 已链接进播放器。没有浏览器替代品。
+
+### M18.2 Zed 与 Codex ACP
+
+desktop 登录入口保留 `/usr/bin/desktop-shell`，缺少数据盘或 Nu 时回退到 `/bin/sh`。Niri 从 `/etc/desktop.env` 继承 `SHELL=/data/desktop/cargo/bin/nu`。Zed 按可执行文件名识别 Shell，已有配置中的 `terminal.shell.program` 也应使用该 Nu 路径。修改会话环境后需重新启动桌面会话。项目入口为 `/home/desktop/buildroot`。
+
+固定的原生 Codex ACP 0.16.0 未直接提供 Device Code 选项。首次安装的数据盘包含匹配 Codex Core 的原生 CLI 0.137.0，位于 `/data/desktop/cargo/bin/codex`。已有数据盘需独立安装此文件，`os update` 不更新应用。Zed 继续使用自定义 Agent 和随 ACP 部署的 Bubblewrap，无需 Registry 下载、Node.js、npm 或本机浏览器。
+
+1. 确认账号和工作区允许[设备码认证](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)。在 Zenbook 上以 desktop 用户打开 Zed Terminal，运行 `codex login --device-auth`。
+2. 在 CS64 或手机上打开命令显示的官方验证网址，输入本次设备码。不要转发设备码。等待终端确认登录成功。
+3. 在 Zed 打开项目，按 Ctrl+Alt+C 新建 Codex ACP 会话。CLI 与 ACP 使用相同的用户目录和认证存储，保持默认的 `~/.codex` 或一致的 `CODEX_HOME`，无需复制凭据。
+4. 若需跨重启保留登录状态，退出 Zed 等写入程序后执行 `os save`。当前和上一版设备私有 UKI 均未加密，可能包含认证凭据。退出账号后也要注意旧镜像的保管。
+
+Zenbook 实测全局和项目环境捕获、Zed Terminal 中的 Nu 与 Cargo、Ctrl+Alt+C、ACP 协议 v1 初始化及未登录认证界面。隔离目录中已收到设备码提示，未进行真实账号登录或模型调用。通过隔离挂载隐藏 /data 验证维护回退。
 
 ### 保存和更新
 

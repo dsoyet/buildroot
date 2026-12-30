@@ -28,7 +28,7 @@
 | 交叉编译 | 已有 GCC / binutils / glibc 工具链 | 兼容时复用现有 SDK |
 | Init、服务、设备 | systemd、udev、journald | systemd 为唯一 PID 1 |
 | 网络 | systemd-networkd，必要的 DNS 组件 | 不默认安装 NetworkManager |
-| 交互 Shell | 基础 POSIX sh，可选 Nushell | Nushell 由用户安装 |
+| 交互 Shell | 普通用户默认 Nushell，维护使用 POSIX sh | Nushell 由用户 Cargo 管理 |
 | 基础用户态 | 按需选择原生工具、Rust 工具及最小兼容组件 | 不预装完整 GNU 或 BusyBox 工具集合 |
 | 图形基础 | DRM/KMS、Mesa、Wayland | 不支持 X11/XWayland |
 | 窗口管理 | Niri | 纯 Wayland 会话 |
@@ -379,7 +379,7 @@ UEFI 直启 ESP 的 EFI/Linux/buildroot.efi。沿用 systemd-stub，含 .linux�
 
 仅按需挂 ESP，原 ext4 仅挂一次到 /data。/home、/root、/etc 和 /var 在 RAM 中。desktop 的 CARGO_HOME=/data/desktop/cargo，源码及大型缓存分别在 /data/desktop/src、/data/desktop/cache。允许显式在数据盘存放大文件。Nushell、Niri、Zed、Terminal、Files、Player、Pinyin、Panel 及其他普通 Rust 应用由用户 Cargo 管理，保留 ACP、既有功能、锁文件、特性、补丁及资源集成。允许首次迁移已验收产物，不伪造安装记录。支持 cargo install --locked --path 或 --git 配合 --rev，复杂应用可复用安装脚本。增删更新应用不重封 UKI，不引入新包管理框架。
 
-移除 Chromium 本体、资源、启动器、配置、快捷键、服务及专用部署更新测试路径，清除 Files 和桌面硬编码，不提供替代或占位浏览器。依据最终文件、ELF、构建及动态加载记录审计 Mozilla NSS、NSPR、PCI、媒体、字体、沙箱、Portal 等，仅裁剪确认独占的部分，保留 glibc NSS、共享图形与内核安全能力。网页认证留后续。
+移除 Chromium 本体、资源、启动器、配置、快捷键、服务及专用部署更新测试路径，清除 Files 和桌面硬编码，不提供替代或占位浏览器。依据最终文件、ELF、构建及动态加载记录审计 Mozilla NSS、NSPR、PCI、媒体、字体、沙箱、Portal 等，仅裁剪确认独占的部分，保留 glibc NSS、共享图形与内核安全能力。Codex 跨设备认证见第 12.6 节。
 
 ### 12.3 维护
 
@@ -407,3 +407,11 @@ task m18:build、m18:package、m18:test、m18:run。先用已有用户态探测�
 首次安装和明确请求的启动项修复将 Buildroot 设为永久默认系统。按实际 ESP 的 GPT PARTUUID 和完整路径 `\EFI\Linux\buildroot.efi` 识别启动项，不按标签或固定编号判断。复用已有有效项，仅在缺失时创建。将对应编号置于 BootOrder 首位且只出现一次，保留其他启动项及其相对顺序。重复执行不得增加重复项。系统更新、os save、os rollback 及同路径镜像恢复沿用启动项，不重建启动项或改写用户选择的顺序。
 
 日常启动不依赖 BootNext。验收前清除可能干扰的 BootNext，重启一次，核对 BootCurrent、永久顺序和其他启动项。独立修复只操作 UEFI 启动变量，不写分区、系统文件或其他 EFI 文件，不修改 Secure Boot。历史阶段的一次性启动约束及现场编号仅适用于当时的记录。
+
+### 12.6 M18.2 Shell 兼容性与 Codex ACP
+
+系统维护 Shell 与应用交互 Shell 独立配置。desktop 保留 /usr/bin/desktop-shell 登录入口，缺少数据盘或 Nushell 时回退到 /bin/sh。普通用户默认交互使用 Nushell。Niri 会话及其启动的 Zed 通过 SHELL 识别 /data/desktop/cargo/bin/nu，Zed Terminal 默认配置和旧配置迁移使用同一路径。全局及项目目录环境捕获必须正确传递 PATH、CARGO_HOME 和开发环境，终端可调用 Cargo。
+
+Ctrl+Alt+C 启动自定义 Codex ACP，优先使用 /data/desktop/cargo/bin/codex-acp 和相邻的 codex-resources/bwrap，保留沙箱及权限控制，不依赖在线 Registry、Node.js、npm 或本地浏览器。支持用户在其他设备完成 Device Code 认证。优先使用 ACP 认证入口，缺少此方式时由 /data 上兼容的独立原生 Codex CLI 通过 codex login --device-auth 共享本机认证状态。凭据仅留设备，按需通过 os save 保存到未加密的设备私有 UKI。
+
+仅验证 Shell 识别、环境捕获、终端与 Cargo、无盘维护回退、原生 ACP 协议初始化、项目会话或认证入口及 Device Code 路径。真实认证和模型调用由用户另行确认。

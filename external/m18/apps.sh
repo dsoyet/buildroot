@@ -21,6 +21,17 @@ for app in files panel terminal; do
     install -m755 "$apps/bin/$app" "$bin/"
     rm "$root/usr/bin/$app"
 done
+# Device login uses the same Codex core as ACP 0.16.0. Keep ACP's own bwrap.
+cli=codex-x86_64-unknown-linux-musl
+archive=$apps/../codex-0.137.0.tar.gz
+hash=d96e88313b95597e9cbb8704f6db16dbb81c07142b08cfb628479ab433696931
+if ! echo "$hash  $archive" | sha256sum -c --status; then
+    curl -fsSL --retry 3 "https://github.com/openai/codex/releases/download/rust-v0.137.0/$cli.tar.gz" -o "$archive.part"
+    echo "$hash  $archive.part" | sha256sum -c -
+    mv "$archive.part" "$archive"
+fi
+tar -xOf "$archive" "$cli" >"$bin/codex"
+chmod 755 "$bin/codex"
 cp -a "$apps/src"/{files,panel,terminal,hal} "$user/src/"
 rm -f "$user/src/panel/control.rs"
 if [[ $(id -u) = 0 ]]; then
@@ -30,11 +41,12 @@ else
 fi
 
 cd "$root"
+# Zed detects the shell language by executable name, independently of passwd.
 cat >etc/desktop.env <<'EOF'
 PATH=/data/desktop/cargo/bin:/usr/bin
 CARGO_HOME=/data/desktop/cargo
 CARGO_TARGET_DIR=/data/desktop/cache/target
-SHELL=/usr/bin/desktop-shell
+SHELL=/data/desktop/cargo/bin/nu
 LANG=C.UTF-8
 EOF
 # An explicit UID gate also protects accidental invocation by a privileged caller.
@@ -47,9 +59,10 @@ while read -r field real effective rest <&3; do
         set -a
         . /etc/desktop.env
         set +a
-        if [ -x "$CARGO_HOME/bin/nu" ]; then
-            exec "$CARGO_HOME/bin/nu" "$@"
+        if [ -x "$SHELL" ]; then
+            exec "$SHELL" "$@"
         fi
+        export SHELL=/bin/sh PATH=/usr/bin
         exec /bin/sh "$@"
     fi
 done 3</proc/self/status
@@ -58,6 +71,26 @@ EOF
 chmod 755 usr/bin/desktop-shell
 sed -i '/^desktop:/s|/usr/bin/nu$|/usr/bin/desktop-shell|' etc/passwd
 printf '%s\n' /bin/sh /usr/bin/desktop-shell >etc/shells
+
+# Codex can run /bin/sh -lc. Buildroot's profile drops Cargo's bin directory
+# and invokes id, which is absent from this BusyBox configuration.
+cat >etc/profile.new <<'EOF'
+export PATH=/usr/bin
+while read -r field real effective rest; do
+    [ "$field" = Uid: ] || continue
+    if [ "$real:$effective" = 1000:1000 ] && [ -d /data/desktop/cargo/bin ]; then
+        PATH=/data/desktop/cargo/bin:/usr/bin
+    fi
+    if [ "$PS1" ]; then
+        if [ "$effective" = 0 ]; then PS1='# '; else PS1='$ '; fi
+    fi
+    break
+done </proc/self/status
+unset field real effective rest
+
+EOF
+sed -n '/^export EDITOR/,$p' etc/profile >>etc/profile.new
+mv etc/profile.new etc/profile
 
 # System hardware controls stay independent of Nu, including the brightness keys.
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/power brightness "$@"' >usr/bin/brightness
@@ -79,7 +112,7 @@ if [ ! -e "$dir/settings.json" ]; then
 {
   "disable_ai": false, "auto_update": false, "enable_language_server": false,
   "telemetry": {"metrics": false, "diagnostics": false},
-  "terminal": {"shell": {"program": "/usr/bin/desktop-shell"}},
+  "terminal": {"shell": {"program": "/data/desktop/cargo/bin/nu"}},
   "agent_servers": {"Codex ACP": {"type": "custom", "command": "/data/desktop/cargo/bin/codex-acp", "args": [], "env": {}}}
 }
 JSON

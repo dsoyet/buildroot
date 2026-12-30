@@ -13,7 +13,7 @@ profile = sys.argv[1]
 root, data, out = map(Path, ("m18/root", "m18/data", "m18/images"))
 base = json.loads(Path("m18/input/audit.json").read_text())
 cargo = "/data/desktop/cargo/bin/"
-apps = "nu niri terminal zed files pinyin player panel codex-acp".split()
+apps = "nu niri terminal zed files pinyin player panel codex-acp codex".split()
 removed = re.compile(
     r"^(?:chromium|chrome|lspci|setpci|pcilmr|pci\.ids|prerr\.properties|"
     r"lib(?:freebl3|nspr4|nss3|nssckbi|nssdbm3|nssutil3|pci|plc4|plds4|smime3|softokn3|ssl3))"
@@ -141,7 +141,7 @@ target = dict(base["target"])
 desktop = {k: target.pop(k) for k in (
     "bwrap", "codex-acp", "codex-core", "niri", "nu-min", "zed", "terminal", "ab_glyph",
     "alacritty_terminal", "smithay-clipboard", "wgpu", "winit", "player", "ffmpeg", "panel")}
-desktop.update(files="M18", pinyin="M6")
+desktop.update(files="M18", pinyin="M6", codex="0.137.0")
 for key in ("chromium", "libnspr", "libnss", "pciutils", "kmscube", "vulkan-tools"):
     target.pop(key, None)
 if profile == "qemu":
