@@ -1,8 +1,73 @@
 # buildroot
 
-UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16 节](SPEC.md)。
+UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16–17 节](SPEC.md)。
 
-## M22.2 构建机与系统
+## M23 灾难恢复
+
+以 [m23](https://github.com/dsoyet/buildroot/releases/tag/m23) 的 Git 提交、公开 UKI 和两份独立 SDK 为恢复入口。范围是构建输出和 Linux Home 全失，仍有可信管理员、网络与设备初始化信息。公开镜像没有本机磁盘标识、无线配置、SSH 身份或用户数据。重建不会恢复个人文件或登录状态。
+
+### 路径 A　空白构建机
+
+使用全新 x86_64 Linux 工作区，目录名为 `/work`，仓库目录名为 `repo`。本次使用 Debian 13 amd64 基础用户空间，UID/GID 1000，独立 /tmp 和 /dev。除以下安装依赖和创建工作目录外，均以普通用户运行。不要挂载旧输出、编译缓存或用户目录。宿主需支持符号链接、大小写敏感文件名和可执行文件。用 Debian 官方仓库或已校验的镜像安装依赖，固件 NAR 的解包需要 nix-store。可在有 Nix 的宿主上只暴露本次工作区并执行固件步骤。
+
+```sh
+apt-get install --no-install-recommends build-essential bash bc bison bzip2 ca-certificates \
+  cpio curl file flex gawk git gzip kmod libelf-dev libssl-dev libzstd-dev m4 patch \
+  perl python3 python3-pefile rsync tar unzip util-linux wget xz-utils zlib1g-dev zstd nix-bin
+install -d -o 1000 -g 1000 /work
+```
+
+在空白工作区克隆 Tag，核对 `manifest.toml` 的 commit。以下是 `task m23:restore-build` 的分步等价操作。使用 Task v3 时从 `/work/repo` 运行该任务即可。原 `m23:build` 属于历史 M2.3。
+
+```sh
+set -eu
+cd /work
+git clone --branch m23 --single-branch https://github.com/dsoyet/buildroot.git repo
+rev=$(git -C repo rev-parse HEAD)
+echo "$rev"
+bash repo/external/m23/inputs.sh firmware
+bash repo/external/m23/inputs.sh rust
+bash repo/external/m23/build.sh
+bash repo/external/m23/kernel.sh qemu
+bash repo/external/m23/kernel.sh ux
+bash repo/external/m23/build-drivers.sh
+bash repo/external/m23/services.sh
+for profile in qemu ux; do
+  bash repo/external/m23/package.sh "$profile" "$rev"
+  (cd "$profile" && sha256sum -c SHA256SUMS)
+done
+```
+
+[build.sh](external/m23/build.sh) 从 Release 获取 `x86_64-linux-15.3.0.tar.zst`，先核对 [External SDK 摘要](external/m22/cross.toml)，再解至 `out/sdk`。M22 文件中的本地 source 只记录原始出处。Buildroot 2026.11、Linux 6.18.7、两套内核配置和 [Buildroot 配置](external/m23/build_defconfig) 都已固定。Buildroot 包从其下载地址和镜像取回，强制核查上游 hash 文件。可预填 `dl/` 的公开源码归档及 `downloads/` 的[锁定输入](external/m23/inputs.sha256)，不能放入已解压工具链、对象、根树或 UKI。Mesa 的主机着色器工具使用[预编译 Debian LLVM/Clang](external/m10/graphics.sha256)。Rust 使用官方组件。两个 Profile 共享本轮基础用户态，输出各自的 buildroot.efi、kernel.config、files.txt、audit.json 和 SHA256SUMS。
+
+在现有 7945HX 上工作区位于隔离根 `/var/lib/machines/br-m23/work`，由 systemd 的 RootDirectory 映射为 `/work`。在控制机使用 SSH、Task、uv、Python 3.14+ 和已有的 WHPX/EDK II 环境，以同一提交运行 `task m23:export` 和 `task m23:test`。前者只取通用镜像、清单与对应源码，后者使用新建的虚拟 ESP 启动 QEMU。用 `task m23:release` 在 dist/m23/release 准备并扫描资产，默认从候选版取得 SDK，不执行上传。发布新版本需独立 Tag，禁止覆盖已发布文件。正式版的 SDK 对应源码按清单关联到 [m23-rc1](https://github.com/dsoyet/buildroot/releases/tag/m23-rc1) 的分卷，需一同保留。
+
+### 路径 B　Zenbook 空白 Home
+
+1. 在可信控制机核对下方记录的校验清单摘要。运行 `task m23:verify -- --sums-sha256 <SHA256SUMS的摘要>`，核对正式 Release 全部附件、关联源码分卷和合并摘要。单独使用镜像时也应先核对可信清单，再检查 `buildroot-ux.efi`、`gcc-15.3.0-m21.tar.gz` 和 `manifest.toml`。通过已验证主机密钥的 SSH 把公开镜像送到设备 RAM。
+2. 在设备上保留可信的管理入口、SSH 主机密钥、管理员公钥、无线配置、机器 ID 和磁盘标识。首次从已初始化的 M22 进入 M23 时，管理员在运行中的设备执行 [provision.sh](external/m23/provision.sh)，它在 RAM 中从本机核对并生成 `/etc/ux-fstab` 和 `/etc/ux-serial`。公开镜像的 fstab 引用前者。用 `/usr/libexec/m19 check-current` 检查只读挂载的活动镜像，用同一工具的 `merge 当前镜像 公开镜像 临时镜像` 在设备 RAM 中预检合并，再卸载 ESP。私有镜像只能留在设备内。
+3. 已有空白 ext4 时直接挂载。重建文件系统需当次独立授权，先通过虚拟机和发布检查，逐项核验第 17.3 节身份、容量、UUID、直挂和回滚条件，停止桌面、用户服务及相关套接字，正常卸载，复查所有挂载命名空间和块设备占用。只对匹配的 p5 创建一次 ext4，保留 PARTUUID。需要维护工具时可在空白构建机运行 `bash repo/external/m23/maintenance.sh`，将校验后的 install-tools 放到设备临时目录，不写入镜像。任何普通 Task 均不执行格式化。
+4. 在设备 RAM 系统中由管理员执行 `os update /tmp/buildroot-ux.efi REV SHA256`，参数来自正式清单。它校验通用镜像，合并系统配置并排除 Home。核对 ESP 上 `buildroot-previous.efi` 等于升级前的活动镜像，保持启动项和 BootOrder，正常重启。已运行同版私有镜像时无需再次更新。检查 `desktop-storage.service`、`/home/share` 直挂 ext4 的 nosuid,nodev、属主 1000:1000 及权限 0700。若 ESP 和设备初始化信息也已丢失，需另行在可信环境中重设设备身份和管理入口。
+5. 用 share 身份和默认 Home 执行下列命令。下载缓存仅限已校验的上游输入、Git 对象、Cargo 注册表与锁定的构建依赖。不要复用 bin、target、安装记录或旧配置。中断后仅在本次新 Home 中用 `home.sh --resume` 继续。
+
+```sh
+set -eu
+set -a
+. /etc/share.env
+set +a
+cd "$HOME/src"
+git clone --branch m23 --single-branch https://github.com/dsoyet/buildroot.git buildroot
+cd buildroot
+sh external/m23/home.sh
+```
+
+[home.lock](external/m23/home.lock) 固定用户 GCC SDK、Rustup、Rust minimal、CMake/Ninja、libclang 和 rusty_v8 输入。临时 GCC 自举官方 Rust 和个人 mise，随后用 mise 管理 GCC 及 Rust。按 [Cargo 提交清单](external/m19/install.sh) 使用 --locked 编译安装，uv 安装 CPython 3.12.16，mise 安装 Go 1.27.5。桌面以 share 身份启动，首次启动才写入 Niri 默认配置。
+
+在控制机执行 `uv run --no-project python external/m23/gateway.py --install` 安装 7945HX 的受限入口。然后运行 `uv run --no-project python external/m23/enroll.py --known-hosts <已核验的设备主机密钥文件>`。已登记设备只替换唯一匹配的受限公钥。全新构建机尚无该记录时追加 `--first-registration`。新私钥只在设备 Home 生成。share 在干净的项目根依次用 `os status`、`os build`、`os status` 和 `os export` 核验远程构建与导出。受限服务离线使用路径 A 的本次产物，只有作业目录可写。
+
+管理员执行 `systemctl start niri`。share 在仓库内运行 `sh external/m23/home-test.sh`，检查应用、语言、Codex 未登录入口和沙箱。合并一次正常重启，再执行 `sh external/m23/home-test.sh reboot`，并核对 `systemctl --failed`、启动记录与 Home 持久性。
+
+## M22.2 构建机与系统（历史记录）
 
 系统交付提交为 `fc67c63`，用户环境提交为 `c68ccce`。两个 SDK 独立发布。[用户 SDK](external/m22/user.toml) 供 share 直接在目标系统开发。[交叉 SDK](external/m22/cross.toml) 仅供 7945HX 的 Buildroot 构建。两者都取自已有的 Buildroot 产物，未采用第三方工具链。首次获取用户归档及空白 Home 操作见下节。
 

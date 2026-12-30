@@ -211,6 +211,10 @@ def system_sources(out):
 
 
 def system(out, assets, entries, rev):
+    with tarfile.open(out / "gcc-15.3.0-m21.tar.gz") as sdk:
+        required = {"/" + p for p in sdk.extractfile("runtime.links").read().decode().splitlines()}
+    if len(required) != 64:
+        raise ValueError("Unexpected M22 SDK runtime dependency list")
     system_sources(out)
     assets.update(["system-sources.tar", "firmware-licenses.txt"])
     with tarfile.open(out / "build-info.tar.gz", "w:gz") as tar:
@@ -235,6 +239,9 @@ def system(out, assets, entries, rev):
                     member(tar, f"{profile}/{file}", data)
             shutil.copyfile(src / "buildroot.efi", out / name)
             uki(out / name, profile, rev, src / "files.txt")
+            missing = required.difference((src / "files.txt").read_text().splitlines())
+            if missing:
+                raise ValueError(f"{profile} missing SDK runtime dependencies: {sorted(missing)}")
             assets.add(name)
             entries += ["", f"[{profile}]", f'url = "{URL}/m23/{name}"',
                         f'sha256 = "{digest(out / name)}"', f'bytes = {(out / name).stat().st_size}',
