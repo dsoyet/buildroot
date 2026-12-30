@@ -26,7 +26,19 @@ task m18:run
 
 ### 首次真机迁移
 
-仅主控获确认后在指定 UX5406SA 的 NixOS Live 执行。先对照第 8、12 节核对分区、凭据权限、旧镜像和固件。将公开 UX 输出、external/m10/probe.sh、external/m18/{migrate,live}.sh 放在 Live 的 /tmp/m18.XXXXXX 私有内存目录。bash live.sh check 只在内存中试生成，bash live.sh deploy 需全新的同类目录和单独授权。脚本针对本次旧镜像对及缺失 Buildroot 启动项的现场，不能作为通用安装器。p5 仅新增 /desktop 和根用户独占的 /.m18-recovery，保留原系统及用户文件。原浏览器资料和旧回滚仓仍留在原树。仅迁移工作副本中的 Zed 路径和用户 Shell。首次启动暂时屏蔽 Niri，确认远程维护后在 RAM 中移除 /etc/systemd/system/niri.service 到 /dev/null 的链接并 os save，之后启动桌面。仅用经验证的专用启动项和一次性 BootNext。若失败，停止重启，用 Live 核对 p5 恢复目录中的 M17 EFI 和原系统树。禁止照抄历史启动项编号。
+仅主控获确认后在指定 UX5406SA 的 NixOS Live 执行。先对照第 8、12 节核对分区、凭据权限、旧镜像和固件。将公开 UX 输出、external/m10/probe.sh、external/m18/{migrate,live}.sh 放在 Live 的 /tmp/m18.XXXXXX 私有内存目录。bash live.sh check 只在内存中试生成，bash live.sh deploy 需全新的同类目录和单独授权。迁移操作针对已核验的旧镜像对，不能作为通用安装器。p5 仅新增 /desktop 和根用户独占的 /.m18-recovery，保留原系统及用户文件。原浏览器资料和旧回滚仓仍留在原树。仅迁移工作副本中的 Zed 路径和用户 Shell。首次启动暂时屏蔽 Niri，确认远程维护后在 RAM 中移除 /etc/systemd/system/niri.service 到 /dev/null 的链接并 os save，之后启动桌面。部署时按 M18.1 设置永久默认启动项。若失败，停止重启，用 Live 核对 p5 恢复目录中的 M17 EFI 和原系统树。禁止照抄历史启动项编号。
+
+### M18.1 永久 UEFI 启动项
+
+首次部署在核验 UKI 后设置永久启动顺序。仅需修复默认启动项时，在 UX5406SA 的 NixOS Live 中以 root 从包含 `live.sh` 和 `probe.sh` 的可信目录执行下列命令。两个文件分别取自 `external/m18` 和 `external/m10`。ESP 和 p5 须未挂载。
+
+~~~sh
+bash live.sh boot-order
+~~~
+
+该模式只管理 NVRAM，无需镜像包，不运行迁移或重启。脚本核对硬件、分区和 ESP 上的文件，按 GPT PARTUUID 及完整路径 `\EFI\Linux\buildroot.efi` 识别已有项，必要时启用，仅在缺失时创建。将其移到 BootOrder 首位，保留其他启动项及其相对顺序，清除 BootNext 并回读验证。重复执行不会再创建启动项。更新、保存、回滚和同路径镜像恢复无需重新注册。若固件丢失启动项，先核对或恢复文件，再运行上述命令。历史记录中的编号和 BootNext 操作不用于日常启动。
+
+2026-12-30 真机验收复用 Boot0003，BootOrder 从 `0001,0000` 调整为 `0003,0001,0000`。再次执行结果不变。未设置 BootNext，重启一次自动进入 Buildroot，BootCurrent 为 0003，永久顺序保持。全部四个原始启动项内容未变，包括不在 BootOrder 中的 Boot0002。Secure Boot 状态未变。
 
 ### M18 验收记录
 

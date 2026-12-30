@@ -1,20 +1,77 @@
 #!/usr/bin/env bash
-# First transition only, from a private 0700 directory in Live RAM.
+# UX5406SA Live. The boot-order mode never stages or installs files.
 set -euo pipefail
 umask 077
 trap 'echo "Stopped at live.sh line $LINENO" >&2' ERR
-[[ $PWD == /tmp/m18.* && $(stat -c '%u:%a' .) == 0:700 && $(stat -f -c %T .) == tmpfs ]]
+export LC_ALL=C
+
+# efibootmgr renders the file node as either /File(\...) or /\....
+# Match the device path, not the label or the firmware-assigned number.
+read_boot() {
+    local line node number active
+    snapshot=$(efibootmgr -v)
+    order=$(sed -n 's/^BootOrder: *//p' <<<"$snapshot")
+    order=${order^^}
+    [[ $order =~ ^[0-9A-F]{4}(,[0-9A-F]{4})*$ ]]
+    id=
+    enabled=
+    while IFS= read -r line; do
+        [[ $line =~ ^Boot([[:xdigit:]]{4})(\*|[[:space:]]) ]] || continue
+        number=${BASH_REMATCH[1]^^}
+        active=${BASH_REMATCH[2]}
+        node=${line,,}
+        [[ $node == *"hd(1,gpt,${esp,,},"* ]] || continue
+        node=${node#*"hd(1,gpt,${esp,,},"}
+        node=${node#*)/}
+        [[ $node == "${loader,,}" || $node == "file(${loader,,})" ]] || continue
+        if [[ $active == '*' ]]; then
+            id=$number
+            enabled=yes
+            break
+        fi
+        id=$number
+    done <<<"$snapshot"
+}
+
+default_boot() {
+    local loader='\EFI\Linux\buildroot.efi' snapshot order id enabled old wanted number
+    local -a entries
+    mdir -i "$disk"p1 ::/EFI/Linux/buildroot.efi >/dev/null
+    read_boot
+    old=$order
+    if [[ -z $id ]]; then
+        efibootmgr --create-only --disk "$disk" --part 1 --label Buildroot --loader "$loader" >/dev/null
+        read_boot
+        [[ -n $id && $order == "$old" ]]
+    fi
+    if [[ ! $enabled ]]; then
+        efibootmgr --bootnum "$id" --active >/dev/null
+    fi
+    wanted=$id
+    IFS=, read -ra entries <<<"$old"
+    for number in "${entries[@]}"; do
+        if [[ $number != "$id" ]]; then wanted+=",$number"; fi
+    done
+    if [[ $wanted != "$old" ]]; then efibootmgr --bootorder "$wanted" >/dev/null; fi
+    if grep -q '^BootNext:' <<<"$snapshot"; then efibootmgr --delete-bootnext >/dev/null; fi
+    read_boot
+    [[ $enabled && $order == "$wanted" && ${order%%,*} == "$id" ]]
+    if grep -q '^BootNext:' <<<"$snapshot"; then return 1; fi
+    echo "BootOrder: $order"
+}
+
+case ${1-} in
+    check|deploy) [[ $PWD == /tmp/m18.* && $(stat -c '%u:%a' .) == 0:700 && $(stat -f -c %T .) == tmpfs ]] ;;
+    boot-order) ;;
+    *) echo 'Usage: bash live.sh check|deploy|boot-order' >&2; exit 2 ;;
+esac
 grep -qx ID=nixos /etc/os-release
 source ./probe.sh check
+if [[ $1 == boot-order ]]; then
+    default_boot
+    exit 0
+fi
 sha256sum --strict -c SHA256SUMS
-order=$(efibootmgr | grep '^BootOrder:')
-test -n "$order"
-if efibootmgr | grep -q '^BootNext:'; then exit 1; fi
-entry() {
-    efibootmgr -v | grep -Fi '\EFI\Linux\buildroot.efi' | grep -Fi "GPT,$esp," |
-        sed -nE 's/^Boot([[:xdigit:]]{4})\* Buildroot[[:space:]].*/\1/p'
-}
-test -z "$(entry || :)"
 mkdir -m700 old esp apps tree data
 cleanup() {
     for d in apps esp old; do if mountpoint -q "$d"; then umount "$d"; fi; done
@@ -88,11 +145,5 @@ mv -f "$dir/.buildroot-new" "$dir/buildroot.efi"
 sync -f esp
 cmp -s private.efi "$dir/buildroot.efi"
 umount esp
-efibootmgr --create-only --disk "$disk" --part 1 --label Buildroot --loader '\EFI\Linux\buildroot.efi' >/dev/null
-test "$(efibootmgr | grep '^BootOrder:')" = "$order"
-id=$(entry)
-[[ $id =~ ^[[:xdigit:]]{4}$ ]]
-efibootmgr --bootnext "$id" >/dev/null
-efibootmgr | grep -Fx "BootNext: $id"
-test "$(efibootmgr | grep '^BootOrder:')" = "$order"
+default_boot
 echo "M18 staged. No automatic reboot."
