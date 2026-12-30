@@ -5,7 +5,10 @@ test "$(id -u)" = 1000
 [[ $PWD =~ /m19/vm-[[:alnum:]]{6}$ ]]
 stage=${1:-M19}
 base=../..
-if [[ $stage = M20 || $stage = M21 ]]; then
+if [[ $stage = M22 ]]; then
+    [[ $PWD = */m22-vm/m19/vm-* ]]
+    base=../../..
+elif [[ $stage = M20 || $stage = M21 ]]; then
     [[ $PWD = */${stage,,}/m19/vm-* ]]
     base=../../..
 fi
@@ -21,11 +24,16 @@ mkfs.fat -F 32 -n M19ESP --offset=2048 esp.raw 2097152
 mmd -i esp.raw@@1048576 ::EFI ::EFI/Linux
 (
     flock -sn 9
-    grep -q '^qemu ' ../built
-    (cd ../images && sha256sum -c --status SHA256SUMS)
-    mcopy -i esp.raw@@1048576 ../images/buildroot.efi ::EFI/Linux/buildroot.efi
-    if [[ $stage != M19 ]]; then
-        cp ../images/native-sdk.cpio.zst inputs/
+    if [[ $stage = M22 ]]; then
+        echo '25a2c147977e368535e4c1490c8c75f9f6b4e97a3e0a212a943d39dc226056b5  buildroot.efi' | sha256sum -c -
+        mcopy -i esp.raw@@1048576 buildroot.efi ::EFI/Linux/buildroot.efi
+    else
+        grep -q '^qemu ' ../built
+        (cd ../images && sha256sum -c --status SHA256SUMS)
+        mcopy -i esp.raw@@1048576 ../images/buildroot.efi ::EFI/Linux/buildroot.efi
+        if [[ $stage != M19 ]]; then
+            cp ../images/native-sdk.cpio.zst inputs/
+        fi
     fi
 ) 9<..
 
@@ -100,7 +108,7 @@ boot() {
     grep -aq '^BusyBox v' "$log"
     grep -aq '^# ' "$log"
     printf "sh -ec 'mkdir /run/cache; mount -o ro,nosuid,nodev,noexec /dev/vdc /run/cache; sh /run/cache/test.sh %s'; sync; poweroff\n" "$phase" >&8
-    tail --pid="$pid" -n+1 -f "$log" | grep -a --line-buffered -E 'Installed package|^M(19|20|21)-|^T09 |^error:|^   Finished' || :
+    tail --pid="$pid" -n+1 -f "$log" | grep -a --line-buffered -E 'Installed package|^M(19|20|21|22)-|^T09 |^error:|^   Finished' || :
     wait "$pid"
     trap - EXIT
     if ! grep -aq "^$stage-$phase-PASS" "$log"; then
@@ -111,6 +119,7 @@ boot() {
     echo "$phase finished at $SECONDS s"
 }
 boot install
+if [[ $stage = M22 ]]; then exit 0; fi
 if [[ $stage != M19 ]]; then
     mcopy -i esp.raw@@1048576 ::EFI/Linux/buildroot.efi saved.efi
 else

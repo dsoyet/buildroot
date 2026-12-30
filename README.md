@@ -1,8 +1,42 @@
 # buildroot
 
-M21 由 UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA、SDK 初始化和系统维护。原生 GCC SDK、官方 Rust、用户应用、源码、缓存和个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os，未初始化时没有编译工具链。设计见 [SPEC.md 第 15 节](SPEC.md)。
+UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16 节](SPEC.md)。
 
-## M21
+## M22.1 用户工具链
+
+基线为 GitHub main de42f44。此阶段使用原 M21 UKI。控制端在仓库根目录执行 `task m22:sdk`，通过现有 SSH 从 7945HX 取回固定归档，核对摘要并输出至 dist/m22/toolchains。用户包为 [M21 Buildroot 原生 SDK 的预编译发行归档](external/m22/user.toml)。[一次性转换](external/m22/user-pack.sh) 在构建容器的 /storage/brhello 下以 brhello 运行，参数依次为 m21/m19/images/native-sdk.cpio.zst、m21/m19/root 和已有的 m22-user 目录。只重封归档，保留原配套的 CRT、头文件、库链接、pkg-config 和 ABI.SHA256，安装时恢复指向系统运行库的链接。无需第二套 sysroot。
+
+### 选择依据
+
+[Bootlin stable-2026.08-1](https://toolchains.bootlin.com/releases_x86-64.html) 的 [SHA-256](https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/x86-64--glibc--stable-2026.08-1.sha256) 为 `cde893afab04ac7dcd15c46aac214ff550441b982536124c88a71146a0eeedd3`。实测 x86-64 GCC 15.3.0 在 M21 根树副本能编译运行简单 C/C++，两侧均提供 GLIBC_2.44、GCC_14.0.0、GLIBCXX_3.4.34、CXXABI_1.3.15。但 Bootlin 的 glibc 2.44-36、加载器、libstdc++ 和 libgcc_s 均不符合原来的四项摘要。其 Binutils 2.45.1、Linux headers 5.10.269 与原版本不同。目标端 relocate-sdk.sh 因 readlink -f 等要求失败，默认 sysroot 无 linux/landlock.h、wayland-client.h、vulkan/vulkan.h。不能直接用于现有开发流程。仅凭摘要差异不能断言符号不兼容。
+
+[tttapa](https://github.com/tttapa/toolchains) 的对应 x86-64 组合采用更早的 glibc 和 headers。[Conda-forge](https://github.com/conda-forge/ctng-compilers-feedstock) 拆分编译器和开发包，还需处理环境前缀。这两项只比较发布配置。保留 M21 已验收的 GCC 15.3.0、Binutils 2.46.1、glibc 2.44、Linux 6.18.7 头文件和 libstdc++.so.6.0.34。
+
+### 安装、选择和恢复
+
+将 gcc-15.3.0-m21.tar.gz 传入目标机。以 share 在项目根目录执行，已有 M21 环境只运行第一条。新 Home 先按 M20 的 bootstrap.py 步骤准备临时 CMake 和 Ninja，再运行第二条。
+
+~~~sh
+sh external/m22/bootstrap.sh /path/to/gcc-15.3.0-m21.tar.gz
+sh external/m22/bootstrap.sh /path/to/gcc-15.3.0-m21.tar.gz "$HOME/.cache/bootstrap"
+~~~
+
+[配置脚本](external/m22/user.sh) 复用 ~/.cache 下的同一归档，使用 mise HTTP 后端的本地 file URL、固定 SHA-256 和安装钩子。首次以临时 GCC 编译 [mise](https://github.com/dsoyet/mise/commit/06ae35f6bab6d2992cc55ce8121f9fc75afcd597)，沿用 M21 的 Rustup、Cargo --locked、功能选择和默认目录。临时目录在退出时清理。已有 mise 不重复安装。新盘需要全部应用时可以改用 `sh external/m19/install.sh --sdk ARCHIVE TOOLS`，不要在已有应用的 Home 执行。
+
+- 用 `mise ls http:gcc`、`mise where http:gcc`、`mise which gcc` 和 `mise exec -- gcc -print-sysroot` 检查。命令由 mise shims 提供，安装位于 ~/.local/share/mise/installs。可用 `mise install http:gcc` 按已保存配置重装。升级时以新发布的版本、URL 和 SHA-256 一起更新 mise use 声明，不能只改版本。遇到 ABI mismatch 停止使用该版本，选回与系统匹配的归档，禁止替换系统库。Rust 按下文 M21 的 mise/Rustup 方式单独更新。
+- 原 M21 SDK 目录在 ~/.local/share/buildroot/sdk 下按摘要追加 .m21 后缀，避免卸载后隐式回退。需要恢复旧环境时先回到 M21 系统，以 share 运行 `mise unuse -g http:gcc`、`mise uninstall http:gcc@15.3.0-m21`（若仍安装），将该目录改回原摘要名，重新进入会话。M21 UKI 也可直接使用兼容的 mise GCC。
+- 运行 `task m22:kvm` 验证隔离空盘自举。运行 `task m22:test` 验证已有 Home。M21 的原 WHPX 快照为临时盘，首次从 M19 合成数据盘创建 qcow2 覆盖层并复现 M21 迁移，之后复用该快照。仅 VM 使用串口 root。
+
+### M22.1 验收记录
+
+2026-12-30，M21 QEMU 公开 UKI 的 SHA-256 仍为 `25a2c147977e368535e4c1490c8c75f9f6b4e97a3e0a212a943d39dc226056b5`。
+
+- T01–T02 用户归档 75,547,038 字节，SHA-256 为 `83edbe1e21d0104bfccf65e7e3d290aa87d7fd7b94ca2857fb597a394967e93e`。隔离根副本验证错误摘要被拒绝、重复选择、卸载和重装。WHPX 和 KVM 的实际 sysroot 位于 ~/.local/share/mise/installs/http-gcc/15.3.0-m21/usr 下。
+- T03–T05、T08 两个虚拟机均编译运行 C、带异常的 C++ 和 Cargo build.rs 调用 cc 的 Wayland/Vulkan 项目。默认链接、立即绑定、加载器依赖和版本化符号通过。搜索路径与新程序未检出构建机目录。原 GCC 自身的 verbose 配置历史仍包含构建路径。
+- T06 7945HX KVM 独立空白 ext4，使用已核验的官方 Rust 缓存和公开源码缓存，Rustup 1.29.4 安装 Rust 1.100.0，Cargo 按锁文件从个人 Fork 06ae35f6 安装 mise 2026.12.21，未优化 release 用时 3 分 15 秒。临时 GCC 已清理。保留上游 dead_code 和 proc-macro-error2 将来兼容性警告。
+- T07 WHPX 对比迁移前后的 Cargo 两份记录、安装清单和 13 个程序文件摘要，12 包全部保持。最初混合项目的 C 对象缺少 -fPIC，加载器探针也需使用 ./ 相对路径。修正后 WHPX 整体验收通过，KVM 在同一已自举盘上单独复验编译及 ABI，未再次安装 mise。证据在 dist/m22 的 kvm*.log 和 qemu/user-*/desktop.log。
+
+## M21（历史记录）
 
 ### 从 M20 迁移
 

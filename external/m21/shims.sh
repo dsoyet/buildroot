@@ -4,9 +4,8 @@
 set -eu
 grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000[[:space:]]' /proc/self/status
 grep -q ' /home/share ext4 rw,' /proc/mounts
-cd /home/share/.local/share/buildroot
-mkdir -p rust-shims
-cd rust-shims
+mkdir -p /home/share/.local/share/buildroot/rust-shims
+cd /home/share/.local/share/buildroot/rust-shims
 for tool in cargo rustc rustdoc rustup rustfmt cargo-fmt cargo-clippy clippy-driver \
             cargo-miri rust-analyzer rust-gdb rust-gdbgui rust-lldb; do
     shim=../../mise/shims/$tool

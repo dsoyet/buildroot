@@ -131,7 +131,11 @@ def command(work, desktop, test, data=None):
             sb = file.read(136)
         if sb[56:58] != b"\x53\xef" or UUID(bytes=sb[104:120]) != UUID("9873f967-b132-4fb4-86ec-61340155da86"):
             raise ValueError("Expected the M19 test ext4 UUID")
-        args += ["-drive", f"file={disk.resolve()},format=raw,if=virtio" + (",snapshot=on" if test else "")]
+        if test and (work / "home.qcow2").exists():
+            # A disposable, persistent overlay for tests spanning UKI revisions.
+            args += ["-drive", "file=home.qcow2,format=qcow2,if=virtio"]
+        else:
+            args += ["-drive", f"file={disk.resolve()},format=raw,if=virtio" + (",snapshot=on" if test else "")]
     return args
 
 

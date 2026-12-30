@@ -81,12 +81,12 @@ systemd-run --quiet --wait --pipe --uid=share /usr/bin/desktop-shell -ec '
     return work
 
 
-def migrate():
+def migrate(*, sandbox=True):
     script = "mkdir -p /run/m21\n"
     for name in ("bootstrap.sh", "rustup.sh", "shims.sh"):
         content = (Path("external/m21") / name).read_text()
         script += f"cat > /run/m21/{name} <<'END_SCRIPT'\n{content}\nEND_SCRIPT\n"
-    return script + r"""
+    script += r"""
 desktop /bin/sh -ec '
     set -a
     . /etc/share.env
@@ -104,6 +104,10 @@ desktop /bin/sh -ec '
     done
     /usr/bin/desktop-shell -c "rustc --version; cargo --version; gcc --version"
     echo M21-T08-PASS
+"""
+    if not sandbox:
+        return script + "'\n"
+    return script + r"""
     unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
     export CODEX_HOME="$XDG_RUNTIME_DIR/codex-test"
     mkdir "$CODEX_HOME" src/m21-sandbox

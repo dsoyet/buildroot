@@ -358,3 +358,12 @@ tasks:
   m21:test:
     cmds:
       - uv run --no-project --with pyfatfs --with "setuptools<81" python m20vm.py m21
+  m22:sdk:
+    cmds:
+      - uv run --no-project python m22sdk.py
+  m22:kvm:
+    cmds:
+      - uv run --no-project python m20kvm.py m22
+  m22:test:
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m22vm.py {{default "user" .MODE}}

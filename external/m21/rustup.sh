@@ -8,7 +8,7 @@ set -a
 set +a
 unset CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN RUSTUP_UPDATE_ROOT
 cd "$HOME"
-test -x ".local/share/buildroot/sdk/$(cat /usr/lib/native-sdk.sha256)/usr/bin/gcc"
+test -x "${MISE_BOOTSTRAP_GCC:-.local/share/buildroot/sdk/$(cat /usr/lib/native-sdk.sha256)/usr/bin}/gcc"
 version=1.100.0
 host=x86_64-unknown-linux-gnu
 bin=$HOME/.cargo/bin

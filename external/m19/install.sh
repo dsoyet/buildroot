@@ -1,13 +1,16 @@
 #!/bin/sh
-# Fresh Home only, as share. On M21, initialize the SDK first and pass the
-# temporary M20 CMake/Ninja directory as the first argument.
+# Fresh Home only, as share. Pass --sdk ARCHIVE TOOLS for M22, or just
+# the temporary CMake/Ninja directory after running M21 sdk-init.
 set -eu
 grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000[[:space:]]' /proc/self/status
 grep -q ' /home/share ext4 rw,' /proc/mounts
 set -a
 . /etc/share.env
 set +a
-if [ ! -x /usr/bin/cargo ]; then
+if [ "${1:-}" = --sdk ]; then
+    shift
+    sh "$(dirname "$0")/../m22/bootstrap.sh" "$@"
+elif [ ! -x /usr/bin/cargo ]; then
     sh "$(dirname "$0")/../m21/bootstrap.sh" "$@"
 fi
 cd "$HOME/src"

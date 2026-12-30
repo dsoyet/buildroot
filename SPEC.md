@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-当前目标为第 15 节的 M21。M0–M20 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 15 节为准。
+当前目标为第 16 节的 M22.1 和 M22.2。M0–M21 按历史 Profile 保留。与早期阶段不同的要求以第 16 节为准。
 
 ### 1.1 设计原则
 
@@ -529,3 +529,33 @@ Rustup 负责下载和安装，mise 负责全局与项目版本选择、升级�
 虚拟机通过后按第 14.4 节仅主控串行操作 UX5406SA。核实设备、活动系统、来源、摘要、空间和状态，保留 M20，先在现有 Home 初始化 Rustup 并用已有 mise 管理，核对 SDK 与应用，再用 os update 和一次集成重启切换，检查桌面、Home、开发链与沙箱后保持运行。禁止格式化、删除用户数据、改永久 BootOrder、写 NVRAM 或破坏回滚。
 
 dist/m21/ux/ 提供 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.json 和 files.txt。记录与 M20 对比的两版 UKI、UX 解压归档、Rust LLVM 和 LLD、SDK、Home 官方工具链占用、Cargo 应用数量及最小验收结果。同步 GitHub main。
+
+## 16. M22 预编译 GCC 工具链
+
+以 GitHub main de42f44 和已部署的 M21 为基线。主控集成和部署，三席分别负责用户 SDK 与 mise、交叉工具链与 Buildroot、系统开发接口与自举验证。分目录并行实现，按 M22.1、M22.2、联合验收、真机顺序集成。保留历史 M2.2 的 m22 路径和 M21 输出。延续第 13–15 节未变的约束。禁止源码构建 GCC、Binutils、Rust、LLVM 或重建 glibc。
+
+### 16.1 M22.1 用户 SDK
+
+保持 M21 UKI。优先评估 Bootlin x86-64 glibc 稳定版，对比 tttapa 和 Conda-forge。核对来源、SHA-256、宿主与目标、版本、指令集、重定位和 ABI。无法可靠匹配时固定已验收的预编译归档并说明选择。保留 M21 回退版本。使用原有 dsoyet/mise 和默认目录管理安装、选择、更新和卸载，优先使用原生下载及归档能力。固定版本、地址和校验值，提供 cc、gcc、c++、g++、ar、as、ld、ranlib、strip。禁止引入其他管理器或目标工具链包。
+
+复用匹配的 Buildroot CRT、头文件、库链接和 pkg-config，必要时独立分发不含编译器的开发接口。检查默认搜索路径、构建机路径泄漏、glibc、加载器、libgcc_s 和 libstdc++。不兼容须报错，不覆盖系统库或全局设置 LD_LIBRARY_PATH。空白 Home 挂载后临时使用同一份校验归档，按第 15.2 节安装 Rust 和源码构建 mise，随后由 mise 接管 GCC 和 Rust，再按需安装应用。复用缓存和临时 CMake、Ninja，禁止两套长期活动的 GCC。已有 mise 直接使用。
+
+### 16.2 M22.2 构建机
+
+核查 7945HX 实际交叉工具链、前缀、sysroot、运行库、glibc 配置、Linux headers、C++、缓存和 SDK。优先从已建结果提取独立、可重定位、来源及摘要固定的交叉 SDK，排除无关 staging 内容。另评估 Bootlin 对 ABI、内核、systemd 和 Mesa 的适用性。用户 SDK 与交叉 SDK 独立。Buildroot 2026.11 使用 BR2_TOOLCHAIN_EXTERNAL=y 和匹配特性，禁用内部构建。新输出只依赖预编译工具链及必要的已有宿主工具。保护原目录，按 ABI 和来源复用已验收组件及缓存，只在必要时重建受影响组件，记录原因，不升级基础系统。保持 7945HX 受限入口及 os 用法。
+
+### 16.3 验收与部署
+
+| 编号 | 通过条件 |
+| --- | --- |
+| T01–T03 | SDK 可追溯，mise 管理，C 和 C++ 编译运行 |
+| T04–T05 | 官方 Rust、Cargo 默认链接，build.rs 原生构建及 Wayland、Vulkan 接口查找 |
+| T06 | 虚拟机独立空白 Home 完成自举，真实执行 cargo install --locked --git https://github.com/dsoyet/mise --rev 06ae35f6bab6d2992cc55ce8121f9fc75afcd597 mise |
+| T07–T08 | 原有安装记录和应用保持，新程序动态链接与 ABI 通过 |
+| T09–T11 | 有效 External 配置，独立目录实际使用固定 SDK 完成构建，日志证明未编译工具链，不得直接以旧 UKI 或根镜像充当新构建 |
+| T12–T14 | QEMU 无盘维护，已有 Home 快照启动桌面，动态依赖完整且无新增失败服务 |
+| T15–T16 | 用户 GCC、Rust、Cargo、mise、Codex 沙箱正常，保留 save、update、rollback 兼容性 |
+
+系统由 Buildroot 和 os update 更新，工具链由 mise 和 Rustup 更新，应用由 Cargo、uv、Deno 等管理。维护排除全部 Home，保留 share 1000:1000、独立 ext4、12 个 Cargo 包和 13 个程序。仅做必要增量验收，不重装原有应用，不登录 Codex 或调用模型。虚拟机通过后按第 14.4 节核对 M21 启动身份和应用，先配置用户工具链，保存并校验 M21 回滚 UKI。仅在替换 UKI 时执行 os update 和一次集成重启。核查桌面、Home、开发链、应用和沙箱后保持运行。
+
+分阶段提交和记录验收，同步 GitHub main。dist/m22 下按 qemu、ux 输出公开镜像、摘要、审计，toolchains 提供固定清单和摘要。报告来源、版本、ABI、重建和复用范围、宿主依赖、耗时、体积与未验证项。

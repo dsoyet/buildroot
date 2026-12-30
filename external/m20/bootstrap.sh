@@ -7,6 +7,10 @@ grep -q ' /home/share ext4 rw,' /proc/mounts
 set -a
 . /etc/share.env
 set +a
+# Only Cargo's initial mise build needs the temporary compiler on M22.
+if [ -n "${MISE_BOOTSTRAP_GCC:-}" ]; then
+    export PATH="$MISE_BOOTSTRAP_GCC:$PATH"
+fi
 if [ "$#" = 1 ]; then
     export PATH="$1/bin:$PATH"
     cmake --version
