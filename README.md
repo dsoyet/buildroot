@@ -1,6 +1,64 @@
 # buildroot
 
-UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16–17 节](SPEC.md)。
+UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA 和系统维护。mise 管理 GCC SDK 和官方 Rust 版本，Rustup 安装 Rust。开发工具、应用与个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os。设计见 [SPEC.md 第 16–18 节](SPEC.md)。
+
+## M23.1 历史镜像清理与存储回收
+
+2026-12-31，按 [SPEC 第 18 节](SPEC.md#18-m231-历史镜像清理与存储回收) 以 [m23](https://github.com/dsoyet/buildroot/releases/tag/m23) 为恢复基线。清理 **932 个文件路径**，其中 CS64 有一对硬链接，两台机器共 931 份文件数据。两个清理卷合计净释放 **305.54 GiB**。下文 M0–M22 的镜像位置均为历史记录，复跑旧任务可能需重新生成或导出输入。未重新构建、发布、部署或重启。
+
+### T06 空间实测
+
+| 节点及卷 | 清理前已用（字节） | 清理后已用（字节） | 卷净释放 | 删除路径数 |
+| --- | ---: | ---: | ---: | ---: |
+| CS64 C: | 796,015,022,080 | 537,191,473,152 | 241.05 GiB | 866 |
+| CS64 D: | 3,566,677,049,344 | 3,566,677,086,208 | −36 KiB | 0 |
+| CS64 E: | 608,926,339,072 | 608,926,339,072 | 0 | 0 |
+| 7945HX `/dev/nvme1n1p5` | 443,654,762,496 | 374,411,292,672 | 64.49 GiB | 66 |
+
+分别在各节点删除前后读取文件系统已用字节。按 NTFS 分配大小和 ext4 已分配块去重，删除文件实占分别为 258,823,602,688 和 69,243,469,824 字节。卷差值会受其他写入和元数据影响。D、E 未发现需清理的项目产物。未挂载分区及无访问权限的目录不在扫描结果内。未清理其他项目、全局缓存、源码、工具链或验收记录。
+
+### 删除路径
+
+CS64 主仓以 `%TEMP%/Share/buildroot/dist/` 为基准，花括号列出同级名称。仅删除下列文件及随后为空的测试目录。逐文件绝对路径、阶段、分配量、引用及处置理由见本机 `dist/m23.1/deleted.csv` 和 `retained.csv`，后者列出重点保留项。清单不随 Git 分发。
+
+<details>
+<summary>CS64 · 866 个路径</summary>
+
+- **M0–M8 导出和测试盘（106）**。以下 30 个目录均删除 `bzImage` 和 `rootfs.ext2`。除 `.`、`control0`、`m23/{m0,m1}` 和 `entry-check/dist/m4` 外还删除 `tools.ext2`。
+  - `.`、`control0`、`control4`、`entry-check/dist/m4`、`m2`、`m22`、`m22-check`、`m23`、`m23/{m0,m1,m2,native,native-ok,shm}`、`m3`、`m4`、`m51`、`m52`、`m52-guest`、`m6`、`m7`、`m8`、`repro`、`winq`、`winq/{combined,confirm,final,overlap,retest,stable}`。这里的 `m22`、`m23` 分别沿用 M2.2、M2.3 命名。
+  - 另删 `{control4,m4,m51,m52,repro}/{empty-home,test-home}.ext4`、`{entry-check/dist/m4,m52-guest,m6,m7,m8}/empty-home.ext4`、`{entry-check,verify}/dist/m4/home.ext4`、`m51/{check.ext2,diag/probe.ext2}`、`{m6,m8}/probe.raw`。两份自动创建的 Home 与交互用户盘分开处理。
+- **M5.1 故障副本及传输文件（630）**。`m51/recovery/storage.raw` 为故障时的独立稀疏副本，实占 104.05 GiB。核对过文件身份、文件系统 UUID、修复记录及注册盘，未见底盘引用。删除迁移完成的 `m51/{small.aa,sdk.aa–ab,host.aa–ab,cache.aa–ae,output.aa–ad}`。对 `m51/` 中 Chromium 159.0.8154.112、Clang 和 Rust 的三个完整 `.tar.xz` 归档逐段比对后，删除同名 `.tar.<字节偏移>` 共 571、8、35 片及 `source.part` 尾段。
+- **M10–M22 旧交付（15）**。`{m10,ux,ux17}/{root.tar.zst,buildroot.efi}`、`m18/{qemu,ux}/{buildroot.efi,data.ext4.zst}`、`{m19,m20,m21,m22}/ux/buildroot.efi`、`m20/qemu/buildroot.efi`。
+- **WHPX 测试和快照（57）**。以下各组相对对应的 `mNN/qemu/`。每个列出的测试子目录均删除 `esp.raw`、`test.raw` 和 `vars.fd`，仅有 ESP 的目录单列。日志和截图仍在。
+  - M19 的 `maintenance-t5rc1dyk`、`whpx-6zrd0gd2`，另删前者的 `buildroot.efi`、后者的 `initial.raw`、`maintenance-o0e9f2nt/esp.raw`、`saved.efi`、`saved-share.efi`。
+  - M20 的 `desktop-vyfk362b`、`m19-2pbqhrq0`、`m20-7z4lta15` 和 M21 的 `desktop-h87dfrbv`、`m21-5rq_8xwl`、`m21-uh718fw8`。两个 desktop 目录另删 `sdk.raw`。
+  - M22 的 `baseline-jt8nwim1`、`m22-l9vf1w5i`、`system-h90t8dxu`、`user-5fr8btwc`、`user-6_a94p6s`、`user-9391r3al`。baseline 和三个 user 目录另删 `sdk.raw`，system 目录另删 `saved.efi`。只删除 system、`user-5fr8btwc`、`user-6_a94p6s` 的无引用叶盘 `home.qcow2`。
+- **其他工作树（26）**。以 `%TEMP%/Share/` 为基准。删除 `br211c/dist/m8-clipboard/clipboard.ext2`。在 `br-m18/dist/m18/` 删除 `{qemu,ux}/{buildroot.efi,data.ext4.zst}`、`qemu/update.efi`、`probe/EFI/BOOT/BOOTX64.EFI`、`vars.fd`、`qemu/{vm,vm2,test-df2yxgkp,test-lbx8exnw}/{data.raw,esp.raw,test.raw,vars.fd}`、`qemu/test-htoqzaj_/{data.raw,esp.raw}`。
+- **M23 下载复验副本（32）**。`m23/verified/m23/` 中正式清单对应的 15 项及 `m23/verified/m23-rc1/{SHA256SUMS,sdk-sources.tar.001–016}`。均与远端 SHA-256 和本地保留套件匹配。
+
+</details>
+
+<details>
+<summary>7945HX · 66 个路径</summary>
+
+均位于 `/var/lib/machines/br-m51/storage/brhello/`。KVM 盘由测试脚本创建，核对格式、合成盘标识、进程、挂载与 loop 设备后清除。保留日志、输入目录和公共依赖。
+
+- **历史导出（21）**。`{m6,m7}/images/{bzImage,rootfs.ext2,tools.ext2,empty-home.ext4}`、`m8/images/{bzImage,tools.ext2,empty-home.ext4}`、`m10/images/{buildroot.efi,root.tar.zst}`、`m18/images/{buildroot.efi,pilot.efi,update.efi,data.ext4.zst}`、`m19/images/buildroot.efi`、`{m20,m21,m22-os}/m19/images/buildroot.efi`。
+- **KVM 验收（45）**。下列八个目录均删除 `code.fd`、`template.fd`，除 `vm-9131mH` 外均删 `vars.fd`。其中五次已建盘的测试还删除 `cache.raw`、`data.raw`、`esp.raw`。
+  - `m19/vm` 另删 `esp-1798618307.raw`、`saved.efi`、`saved-share.efi`。
+  - `m20/m19/vm-1h7FxX`、`m21/m19/vm-yNvd4p` 另删 `saved.efi`。`m21/m19/vm-p69GKC` 无附加文件。
+  - `m22-vm/m19/vm-isqPae` 另删 `buildroot.efi`、`check.raw`。
+  - `m20/m19/vm-{9131mH,TUIgn4,fRbqHt}` 只有固件副本及上述变量文件。
+
+</details>
+
+### 保留项与必要检查
+
+- **T01 发布资产**。清理前后 GitHub 两个 Tag、发布状态、附件名称、长度及 SHA-256 一致。以本页 M23 验收记录中的两个清单摘要为锚，核对正式版 15 项和候选版 23 项。保留 `dist/m23/{release,rc1-parts,public}`，其中候选版 16 个源码卷的合并摘要也匹配。未重新下载全套资产。
+- **T02 SDK 与构建环境**。保留 `dist/m22/toolchains/`、7945HX 的 `m22-user/`、`m22-cross/` 和 M23 的 External 下载包。两份 SDK 与正式版同摘要。独立的 `/var/lib/machines/br-m23/work` 实占 18.34 GiB，保留其全部内容，包括同名的 `m8`、`m10`、`m11`。在隔离根内核对 sysroot、GCC、Rust、内核及受限仓库入口。QEMU、UX、`job/ux` 的校验清单均通过，保留 `/root/ux-builder`。
+- **T03 虚拟盘**。清理前后用 `qemu-img info --backing-chain` 核对 `dist/m22/qemu/user-9391r3al/home.qcow2` → `baseline-jt8nwim1/home.qcow2` → `dist/m19/qemu/data.raw`。两份指针仍有效，底盘实占 28.57 GiB。保留配套 M19、M21、M22 QEMU UKI、WINQ 和固件模板。保留 smolvm 注册的 buildroot `storage.raw`（184.62 GiB）和 `overlay.raw`。交互盘 `dist/m4/home.ext4` 可能含个人数据，未清理。
+- **历史构建输入**。7945HX 的 `br-m51` 中 `{m51,m52}/images` 基础盘及配套文件、`m8/images/rootfs.ext2`、`{ux,ux17}/images/{buildroot.efi,root.tar.zst}` 共 5.36 GiB，仍有固定摘要、打包脚本或符号链接引用。`migration/` 的 14 个分卷约 10.05 GiB，包含历史源码、SDK 和缓存快照，未确认所有内容均有等价副本，暂留。
+- **T04–T05 Zenbook**。`os status` 返回 `Result=success` 和 `complete 696941224e3c13306db90ac5b45ec08c31b56b16`。清理前后启动 ID 一致，系统为 running，失败单元为零，Niri、存储及 SSH 服务正常，Home 仍直挂 ext4。未挂载 ESP，未改动当前 M23、回滚 M22、启动设置、分区或用户文件。
 
 ## M23 灾难恢复
 
