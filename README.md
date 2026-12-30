@@ -1,8 +1,34 @@
 # buildroot
 
-使用 Buildroot 构建最小化 systemd、Nushell、Wayland、Niri 和 Zed 系统。设计约束见 [SPEC.md](SPEC.md)，剩余问题见 [TODO.md](TODO.md)。
+M18 使用 Buildroot 构建可写的内存根、原生 Rust/C++ 开发环境和自维护工具。UEFI 直接启动单个 UKI。桌面应用由普通用户在 ext4 上管理。设计约束见 [SPEC.md](SPEC.md)，后续工作见 [TODO.md](TODO.md)。
 
-## 当前状态
+## M18
+
+在 CS64 上按顺序执行，使用 7945HX 现有 br-m51 和 SSH 配置。默认 QEMU，UX5406SA 构建和打包都加 PROFILE=ux。构建从通过哈希校验的 ux17/images 开始，使用 m18/ 独立输出并串行切换 Profile。先完成一个 Profile 的打包和测试，再构建另一个。只为缺少 EFI、initramfs 和 VFAT 的 QEMU 内核复制 M8 对象树并增量构建。Zenbook 沿用 M17 的内核、微码、模块和固件。
+
+~~~sh
+task m18:build
+task m18:package
+task m18:test
+task m18:run
+~~~
+
+- 输出为 dist/m18/{qemu,ux}/ 下的 buildroot.efi、data.ext4.zst、SHA256SUMS、audit.json 和 files.txt。清单区分根树和 /data。数据盘是首次安装种子，禁止写到真实分区设备。归档使用 M10 PE 布局，最后一个节为微码（UX）及 Zstandard newc。操作使用未签名镜像，SHA-256 检查完整性，来源信任依赖受限 SSH 与人工确认。
+- 测试使用已有 WINQ native-min 和 EDK II，在 Windows 上强制 WHPX，使用独立的 ESP、变量文件和数据盘。公开 QEMU Profile 只用于本地验收，串口提供管理员 Shell。run 复用 run/ 内的首次启动副本，重新打包不会覆盖旧测试数据。test 创建单独目录，构造合成新版，五次冷启动验证保存、桌面、更新、回滚及恢复。日志和测试盘不提交。
+- GCC、binutils、glibc 开发文件、pkgconf、rustc、Cargo 和 rust-std 来自原 SDK、M51 sysroot、M8 ALSA SDK 及 M3 Rust。保留 rustc 自身的 LLVM 动态库。普通应用在 /data/desktop/cargo/bin，源码工作区和缓存为 /data/desktop/src、/data/desktop/cache。支持 cargo install --locked --path ./project 和 cargo install --locked --git URL --rev COMMIT。首次迁移直接复制应用，未伪造 Cargo 记录。Files、Terminal、Panel 使用原缓存和应用路径补丁增量构建。其余复用已验收产物。应用资源和首次安装的二进制需自行一并管理。Niri 缺失时保留本地 Shell，Nu 缺失时回退 sh。
+- M18 已移除 Chromium、资源、快捷键、Files 启动路径、Mozilla NSS、NSPR 和 pciutils 运行文件及开发接口。保留 glibc NSS、Files Portal、播放器需要的 libva、共享字体和硬件图形库。FFmpeg 已链接进播放器。没有浏览器替代品。ACP 仍从 Zed 启动，网页认证未测。
+
+### 保存和更新
+
+在维护环境或以 desktop 用户执行 os save，普通用户按提示切换到 tty2 确认。先保存并关闭正在写入根树的程序。归档跳过临时目录、外部挂载、Unix 套接字和数据盘。无法取得一致状态时停止。此检查不能提供应用事务快照。无定时或关机保存。新镜像不会自动重启。挂载的 ESP、意外设备、未启动的新版本及冲突都会阻止误写。保留上一版，os rollback 会同时回退其中的配置和用户文件，/data 不变。断电时 FAT 不提供事务保证，遇到 .buildroot-new 先用 Live 核对三份文件，禁止盲目覆盖。
+
+**私有 UKI 和上一版可能含明文密钥及用户数据。不得推送、上传到构建机或放入公共产物。** 仅在已注册的 M17 节点用 uv run --no-project python external/m18/os-gateway.py --install 增加 M18 受限命令。desktop 在含 M18 代码的项目根使用 os build、status、logs、cancel、resume、export。os update 从该项目的 HEAD 下载通用 UKI，验证后在本机按原始基线摘要合并，冲突则停止。管理员可用 os update FILE REV SHA256 指定已核验的通用镜像。不要把旧 M17 的逐文件部署任务用于 M18。
+
+### 首次真机迁移
+
+仅主控获确认后在指定 UX5406SA 的 NixOS Live 执行。先对照第 8、12 节核对分区、凭据权限、旧镜像和固件。将公开 UX 输出、external/m10/probe.sh、external/m18/{migrate,live}.sh 放在 Live 的 /tmp/m18.XXXXXX 私有内存目录。bash live.sh check 只在内存中试生成，bash live.sh deploy 需全新的同类目录和单独授权。脚本针对本次旧镜像对及缺失 Buildroot 启动项的现场，不能作为通用安装器。p5 仅新增 /desktop 和根用户独占的 /.m18-recovery，保留原系统及用户文件。原浏览器资料和旧回滚仓仍留在原树。仅迁移工作副本中的 Zed 路径和用户 Shell。首次启动暂时屏蔽 Niri，确认远程维护后在 RAM 中移除 /etc/systemd/system/niri.service 到 /dev/null 的链接并 os save，之后启动桌面。仅用经验证的专用启动项和一次性 BootNext。若失败，停止重启，用 Live 核对 p5 恢复目录中的 M17 EFI 和原系统树。禁止照抄历史启动项编号。
+
+## 历史状态
 
 - [M14–M17 Zenbook S 14](#m14m17-zenbook-s-14) 已在线部署。支持原生播放器、状态栏与设置、睡眠管理和从笔记本发起的增量更新。固件菜单仍可选择 Buildroot 0001，永久顺序保持 0003,0000。
 - [M11–M13 Zenbook S 14](#m11m13-zenbook-s-14) 保留 Chromium 硬解、电源控制和原生终端的已验收基线与恢复归档。

@@ -53,3 +53,7 @@
 - [ ] 独立安排多轮睡眠、整夜待机及电池耗电测量。
 - [ ] 在本机 Terminal 中用 `os update`、`os rollback` 完成 tty2 人工确认及超时拒绝，另行验证 `os cancel`、`os resume` 与构建中断恢复。
 - [ ] 在隔离恢复环境用 `external/m17/bundle.py` 生成配套 UKI、模块和系统文件，演练更新中断、Live 恢复、BootNext 验证及整套回滚。
+
+## M18 后续
+
+- [ ] 独立 Cargo 浏览器具备网页认证能力后，验证 Zed 的 Codex ACP 授权跳转和回调。

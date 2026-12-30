@@ -1,0 +1,112 @@
+--- a/files/main.rs
++++ b/files/main.rs
+@@ -280,16 +280,8 @@
+         }
+     }
+
+-    fn launch(&self, browser: bool, path: &Path) -> Result<()> {
+-        if browser {
+-            ensure!(html(path), "Select an HTML file");
+-        }
+-        Self::spawn(Command::new(if browser {
+-            "/usr/bin/chromium"
+-        } else {
+-            "/usr/bin/zed"
+-        })
+-        .arg(Self::uri(path)?))
++    fn launch(&self, path: &Path) -> Result<()> {
++        Self::spawn(Command::new("zed").arg(Self::uri(path)?))
+     }
+
+     fn spawn(command: &mut Command) -> Result<()> {
+@@ -323,9 +315,9 @@
+                 ["mp4", "mkv", "webm"].iter().any(|s| ext.eq_ignore_ascii_case(std::ffi::OsStr::new(s)))
+             }) => {
+                 ensure!(item.meta.is_file(), "Select a video file");
+-                Self::spawn(Command::new("/usr/bin/player").arg(&item.path))
+-            }
+-            Mode::Manage => self.launch(html(&item.path), &item.path),
++                Self::spawn(Command::new("player").arg(&item.path))
++            }
++            Mode::Manage => self.launch(&item.path),
+             Mode::Open => self.accept(ctx, vec![item]),
+             Mode::Save => {
+                 self.dialog.name = item.name().to_owned();
+@@ -420,13 +412,13 @@
+                 self.reload(Some(&name))?;
+             }
+             (_, Key::Delete) if manager => self.confirm = Some(Confirm::Delete(self.selection()?)),
+-            (true, Key::E | Key::B) if manager => {
++            (true, Key::E) if manager => {
+                 let item = self.current()?;
+                 item.validate(false)?;
+-                self.launch(key == Key::B, &item.path)?;
++                self.launch(&item.path)?;
+             }
+             (true, Key::T) if manager => {
+-                Self::spawn(Command::new("/usr/bin/terminal").arg(ops::resolve(&self.folder)?))?
++                Self::spawn(Command::new("terminal").arg(ops::resolve(&self.folder)?))?
+             }
+             _ => (),
+         }
+@@ -434,9 +426,3 @@
+         Ok(())
+     }
+ }
+-
+-fn html(path: &Path) -> bool {
+-    path.extension()
+-        .and_then(|s| s.to_str())
+-        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+-}
+--- a/files/view.rs
++++ b/files/view.rs
+@@ -208,7 +208,7 @@
+         } else {
+             match self.dialog.mode {
+                 Mode::Manage => {
+-                    "Enter  Open     Space  Mark     Ctrl+L  Path     Backspace  Up     Ctrl+H  Hidden     F5  Refresh\nCtrl+N  New file     Ctrl+Shift+N  Folder     F2  Rename     Ctrl+C/X/V  Copy/Cut/Paste     Del  Delete\nCtrl+E  Zed     Ctrl+B  HTML     Ctrl+T  Terminal here     Esc  Quit"
++                    "Enter  Open     Space  Mark     Ctrl+L  Path     Backspace  Up     Ctrl+H  Hidden     F5  Refresh\nCtrl+N  New file     Ctrl+Shift+N  Folder     F2  Rename     Ctrl+C/X/V  Copy/Cut/Paste     Del  Delete\nCtrl+E  Zed     Ctrl+T  Terminal here     Esc  Quit"
+                 }
+                 Mode::Directory => {
+                     "Enter  Browse     Ctrl+Enter  Choose marked or current folder     Ctrl+L  Path     Esc  Cancel"
+--- a/panel/bar.rs
++++ b/panel/bar.rs
+@@ -130,7 +130,7 @@
+                     focus(space.idx)
+                 } else {
+                     niri_stream(
+-                        &json!({"Action":{"Spawn":{"command":["/usr/bin/panel","settings"]}}}),
++                        &json!({"Action":{"Spawn":{"command":["panel","settings"]}}}),
+                     )
+                     .map(|_| ())
+                 };
+--- a/panel/Cargo.toml
++++ b/panel/Cargo.toml
+@@ -6,10 +6,6 @@
+ [[bin]]
+ name = "panel"
+ path = "main.rs"
+-
+-[[bin]]
+-name = "panel-control"
+-path = "control.rs"
+
+ [dependencies]
+ anyhow = "1"
+--- a/terminal/pty.rs
++++ b/terminal/pty.rs
+@@ -36,7 +36,12 @@
+         dir: PathBuf,
+         history: usize,
+     ) -> Result<Self> {
+-        let shell = "/usr/bin/nu";
++        let nu = "/data/desktop/cargo/bin/nu";
++        let shell = if std::path::Path::new(nu).is_file() {
++            nu
++        } else {
++            "/bin/sh"
++        };
+         let options = tty::Options {
+             shell: Some(tty::Shell::new(shell.into(), vec![])),
+             working_directory: Some(dir),

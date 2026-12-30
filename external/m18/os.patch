@@ -1,0 +1,127 @@
+--- os.rs
++++ os.rs
+@@ -1,3 +1,3 @@
+-//! User commands talk only to the device's pinned SSH alias. The two write
++//! User commands talk only to the device's pinned SSH alias. The write
+ //! operations run separately, with explicit local administrator authorization.
+ mod console;
+@@ -5,5 +5,6 @@
+
+ use std::env;
+-use std::fs::{self, File};
++use std::fs::{self, OpenOptions};
++use std::os::unix::fs::OpenOptionsExt;
+ use std::io::Write;
+ use std::os::unix::process::CommandExt;
+@@ -49,5 +50,5 @@
+     let rev = output(Command::new("git").args(["rev-parse", "--verify", "HEAD"]))?;
+     check(
+-        hex(&rev, 40) && Path::new("external/m17/build.sh").is_file(),
++        hex(&rev, 40) && Path::new("external/m18/build.sh").is_file(),
+         "Run in the project root",
+     )?;
+@@ -66,4 +67,5 @@
+         "-oStrictHostKeyChecking=yes",
+         HOST,
++        "m18",
+         action,
+     ]);
+@@ -71,21 +73,23 @@
+ }
+
+-fn export(rev: &str) -> Result {
++fn export(rev: &str, install: bool) -> Result {
+     let sum = output(ssh("checksum").arg(rev))?;
+     let hash = sum
+-        .strip_suffix("  release.ux")
++        .strip_suffix("  buildroot.efi")
+         .ok_or("Unexpected checksum")?;
+     check(hex(hash, 64), "Invalid checksum")?;
+-    let dir = Path::new("dist/ux");
+-    fs::create_dir_all(dir)?;
+-    let tmp = dir.join(format!("{rev}.partial"));
+-    let mut file = File::create_new(&tmp)?;
++    let dir = Path::new("/tmp");
++    let tmp = dir.join(format!("m18-{rev}-{}.partial", std::process::id()));
++    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+     run(ssh("export").arg(rev).stdout(file.try_clone()?))?;
+     file.flush()?;
+     file.sync_all()?;
+     update::verify_export(&tmp, rev, hash)?;
+-    let dest = dir.join(format!("{rev}.ux"));
++    let dest = dir.join(format!("m18-{rev}.efi"));
+     fs::rename(tmp, &dest)?;
+     println!("Verified {} {rev} {hash}", dest.display());
++    if install {
++        return console::request(&["update", dest.to_str().unwrap(), rev, hash]);
++    }
+     Ok(())
+ }
+@@ -94,13 +98,16 @@
+     let args: Vec<_> = args.iter().map(String::as_str).collect();
+     let uid = unsafe { geteuid() };
+-    if uid == 1000 && matches!(args.first(), Some(&("update" | "rollback"))) {
++    if uid == 1000 && args.as_slice() == ["update"] {
++        return export(&head()?, true);
++    }
++    if uid == 1000 && matches!(args.first(), Some(&("save" | "update" | "rollback"))) {
+         return console::request(&args);
+     }
+     let admin = matches!(
+         args.first(),
+-        Some(&("adopt" | "update" | "rollback" | "confirm" | "boot-next"))
++        Some(&("save" | "update" | "rollback" | "confirm"))
+     );
+     if args.as_slice() == ["version"] {
+-        println!("{}", include_str!("version").trim());
++        println!("{}", fs::read_to_string("/usr/lib/m18-version")?.trim());
+         return Ok(());
+     }
+@@ -148,11 +155,10 @@
+             Ok(())
+         }
+-        ["export"] => export(&head()?),
++        ["export"] => export(&head()?, false),
+         ["confirm"] => console::confirm(),
+-        ["boot-next"] => update::boot_next(),
+-        ["adopt", path, hash] => update::install(Some((path, hash, None))),
+-        ["update", path, rev, hash] => update::install(Some((path, hash, Some(rev)))),
+-        ["rollback"] => update::install(None),
+-        _ => Err("Usage: os sync|build|status|logs|cancel|resume|export|version\nAdmin: os adopt MANIFEST SHA256 | update FILE REV SHA256 | rollback".into()),
++        ["save"] => update::install(update::Action::Save),
++        ["update", path, rev, hash] => update::install(update::Action::Update(path, rev, hash)),
++        ["rollback"] => update::install(update::Action::Rollback),
++        _ => Err("Usage: os sync|build|status|logs|cancel|resume|export|version|save|update [FILE REV SHA256]|rollback".into()),
+     }
+ }
+--- console.rs
++++ console.rs
+@@ -9,5 +9,5 @@
+
+ fn archive(rev: &str) -> String {
+-    format!("/home/desktop/buildroot/dist/ux/{rev}.ux")
++    format!("/tmp/m18-{rev}.efi")
+ }
+
+@@ -22,6 +22,7 @@
+             format!("update {rev} {sha}")
+         }
++        ["save"] => "save".to_string(),
+         ["rollback"] => "rollback".to_string(),
+-        _ => return Err("Usage: os update FILE REV SHA256 | rollback".into()),
++        _ => return Err("Usage: os save | update FILE REV SHA256 | rollback".into()),
+     };
+     let mut socket = UnixStream::connect("/run/ux-release.sock")?;
+@@ -60,9 +61,10 @@
+             path = archive(rev);
+             (
+-                Some((path.as_str(), *sha, Some(*rev))),
++                update::Action::Update(path.as_str(), rev, sha),
+                 format!("Install {rev}\nSHA-256 {sha}"),
+             )
+         }
+-        ["rollback"] => (None, "Restore the previous UX release".to_string()),
++        ["rollback"] => (update::Action::Rollback, update::WARNING.to_string()),
++        ["save"] => (update::Action::Save, "Save this RAM root as an unencrypted private UKI".to_string()),
+         _ => return Err("Invalid request".into()),
+     };

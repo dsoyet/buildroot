@@ -305,3 +305,16 @@ tasks:
   ux:live-update:
     cmds:
       - uv run --no-project --python 3.15 python ux.py ux live-update
+  m18:build:
+    cmds:
+      - uv run --no-project python m18.py build --profile {{default "qemu" .PROFILE}}
+  m18:package:
+    cmds:
+      - uv run --no-project python m18.py package --profile {{default "qemu" .PROFILE}}
+  m18:test:
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m18.py test
+  m18:run:
+    interactive: true
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m18.py run
