@@ -1,17 +1,20 @@
 #!/bin/bash
 # Replace the toolchain-owned runtime and BusyBox with this Buildroot result.
 set -euo pipefail
-usr=cross/target/usr
 dest=m19/root/usr
+if [[ $# = 0 ]]; then
+usr=cross/target/usr
 for lib in "$usr"/lib/*.so*; do
     name=$(basename "$lib")
     cmp "$lib" "$dest/lib/$name"
     cp -a --remove-destination "$lib" "$dest/lib/$name"
 done
 install -m755 "$usr/bin/busybox" "$dest/bin/busybox"
+fi
+staging=${1:-$PWD/cross/staging}
 cd "$dest/lib"
 for name in stdc++ atomic resolv; do
-    ln -sfn "$(readlink "../../../../cross/staging/usr/lib/lib$name.so")" "lib$name.so"
+    ln -sfn "$(readlink "$staging/usr/lib/lib$name.so")" "lib$name.so"
     test -f "lib$name.so"
 done
 for name in asound va va-drm; do

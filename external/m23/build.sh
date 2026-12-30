@@ -60,10 +60,11 @@ if ! test -f "$out/bb.config"; then
     make -C "$out" busybox-source
     tmp=$(mktemp -d "$out/.bb.XXXXXX")
     tar xf dl/busybox/busybox-1.38.0.tar.bz2 --strip-components=1 -C "$tmp"
-    make -s -C "$tmp" allnoconfig
+    KCONFIG_NOTIMESTAMP=1 make -s -C "$tmp" allnoconfig
     cp "$tmp/.config" "$out/bb.config"
     rm -rf "$tmp"
 fi
+echo "bc1bc49094cea9be53fce78cd5eaec41dee088001a2d0d008ed7d52b62f6724a  $out/bb.config" | sha256sum -c -
 make -C "$out" all
 cp "$out/.config" "$out/images/build.config"
 cp "$out/build/busybox-1.38.0/.config" "$out/images/busybox.config"

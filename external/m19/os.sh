@@ -3,8 +3,13 @@
 set -euo pipefail
 root=$1
 src=$(dirname "$0")
+patches=$src
 libs=m51/host/lib
-if test -f "$src/m22/cross.sh"; then
+if [[ $# = 2 ]]; then
+    # Fresh M23 builds use the checkout directly and its newly built host tools.
+    src=$(realpath "$src/..")
+    libs=$2/host/lib
+elif test -f "$src/m22/cross.sh"; then
     libs=cross/staging/usr/lib
     export PATH="$PWD/m3/rust/bin:$PATH"
 else
@@ -18,7 +23,10 @@ cp "$src"/m18/{image,tree}.rs "$obj/"
 cp "$src/m18/os-update.rs" "$obj/update.rs"
 # Distinct UKI identity and gateway namespace prevent cross-layout rollback.
 sed -i 's/m18/m19/g; s/M18/M19/g; s/Run as desktop/Run as share/g' "$obj"/*.rs
-patch --batch --fuzz=0 -d "$obj" -p0 <"$src/os.patch"
+patch --batch --fuzz=0 -d "$obj" -p0 <"$patches/os.patch"
+if [[ $# = 2 ]]; then
+    patch --batch --fuzz=0 -d "$obj" -p0 <"$src/m23/device.patch"
+fi
 if test -f "$src/m20/sdk-init.patch" && ! test -f "$src/m22/cross.sh"; then
     cp "$src/m20/sdk-init.rs" "$obj/"
     patch --batch --fuzz=0 -d "$obj" -p0 <"$src/m20/sdk-init.patch"

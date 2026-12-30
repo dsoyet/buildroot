@@ -1,0 +1,24 @@
+--- update.rs
++++ update.rs
+@@ -164,12 +164,16 @@
+             check(
+                 read("/sys/class/dmi/id/product_name")? == "ASUS Zenbook S 14 UX5406SA_UX5406SA"
+-                    && read(format!("{disk}/device/serial"))? == "S676NL0W386565"
++                    && read(format!("{disk}/device/serial"))? == read("/etc/ux-serial")?
+                     && read(format!("{disk}/device/model"))? == "SAMSUNG MZVL21T0HCLR-00B00",
+                 "Wrong device",
+             )?;
+-            for (n, uuid) in [
+-                (5, "ce20d5cf-ac56-402d-b46a-7c7953a1a602"),
+-                (1, "7d25cbf4-682c-4b77-af05-6e288761c630"),
+-            ] {
++            let table = read("/etc/ux-fstab")?;
++            for (n, mount) in [(5, "/home/share"), (1, "/boot")] {
++                let uuid = table
++                    .lines()
++                    .find(|row| row.split_whitespace().nth(1) == Some(mount))
++                    .and_then(|row| row.split_whitespace().next())
++                    .and_then(|id| id.strip_prefix("PARTUUID="))
++                    .ok_or("Missing device partition")?;
+                 check(
+                     read(format!("{disk}p{n}/uevent"))?

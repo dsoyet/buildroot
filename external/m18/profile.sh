@@ -14,7 +14,8 @@ sed -i '/[Cc]hromium/d' usr/share/alsa/alsa.conf
 mkdir -p etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=volatile\n' >etc/systemd/journald.conf.d/ram.conf
 # Generate host keys on first use. Authorization keys only come from local provisioning.
-install -m755 "$base"/m51/build/openssh-*/ssh-keygen usr/bin/
+if [[ ${3:-} != clean ]]; then install -m755 "$base"/m51/build/openssh-*/ssh-keygen usr/bin/; fi
+test -x usr/bin/ssh-keygen
 sed -i '/^\[Service\]/a ExecStartPre=/bin/sh -ec "test -s /etc/ssh/ssh_host_ed25519_key || /usr/bin/ssh-keygen -q -t ed25519 -N \\x27\\x27 -f /etc/ssh/ssh_host_ed25519_key"' usr/lib/systemd/system/sshd.service
 rm -f etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service
 if [[ $1 = qemu ]]; then
@@ -26,6 +27,7 @@ if [[ $1 = qemu ]]; then
         etc/systemd/network/20-wlan.network
     mkdir -p var/lib/power
     sed -i 's@ReadWritePaths=/sys/devices/system/cpu/cpufreq@ReadWritePaths=-/sys/devices/system/cpu/cpufreq@' usr/lib/systemd/system/panel@.service
+    if [[ ${3:-} != clean ]]; then
     vm=$base/m51/target/usr
     cp -a "$vm"/lib/{libEGL.so*,libGLESv2.so*,libgallium*.so*,libgbm.so*,gbm,libvulkan_virtio.so} usr/lib/
     cp "$vm"/share/vulkan/icd.d/virtio* usr/share/vulkan/icd.d/
@@ -34,6 +36,7 @@ if [[ $1 = qemu ]]; then
     cp "$base"/m8/root/usr/lib/systemd/system/playback-init.service usr/lib/systemd/system/
     cp "$base"/m8/root/usr/bin/audio usr/bin/
     sed '/[Cc]hromium/d' "$base"/m8/root/usr/share/alsa/alsa.conf >usr/share/alsa/alsa.conf
+    fi
     printf '[Match]\nName=eth0\n[Network]\nDHCP=ipv4\n' >etc/systemd/network/eth0.network
     # Serial maintenance is exclusive to the disposable WHPX profile.
     cat >etc/systemd/system/serial-getty@ttyS0.service <<'EOF'
@@ -72,6 +75,11 @@ TTYReset=yes
 Restart=always
 EOF
     ln -sf ../getty@tty3.service etc/systemd/system/getty.target.wants/
+    if [[ ${3:-} = clean ]]; then
+        # os update imports this file only on the device, outside the public archive.
+        ln -sfn ux-fstab etc/fstab
+        exit 0
+    fi
     data=PARTUUID=ce20d5cf-ac56-402d-b46a-7c7953a1a602
     esp=PARTUUID=7d25cbf4-682c-4b77-af05-6e288761c630
 fi

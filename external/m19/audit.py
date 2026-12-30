@@ -10,11 +10,24 @@ import sys
 from process import FORBIDDEN, SOFTWARE
 
 profile = sys.argv[1]
-sdk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+clean = len(sys.argv) == 4 and sys.argv[2] == "--clean"
+sdk = Path(sys.argv[2]) if not clean and len(sys.argv) > 2 else None
 root, out = map(Path, ("m19/root", "m19/images"))
-m21 = Path("m19/src/m21").is_dir()
-m22 = Path("m19/src/m22/cross.sh").is_file()
-base = json.loads(Path("m19/input/audit.json").read_text())
+m21 = clean or Path("m19/src/m21").is_dir()
+m22 = clean or Path("m19/src/m22/cross.sh").is_file()
+if clean:
+    packages = json.loads(Path(sys.argv[3]).read_text())
+    fw = (Path(__file__).resolve().parents[1] / "m23/firmware.sha256").read_text()
+    base = {
+        "target": {k: v.get("version") for k, v in packages.items() if v["type"] == "target"},
+        "privileged": {"/usr/libexec/dbus-daemon-launch-helper": ["0o4750", 0, 101]},
+        "firmware": {"/usr/lib/firmware/" + p: h for h, p in map(str.split, fw.splitlines())},
+    }
+    base["target"].update({"linux": "6.18.7", "alsa-lib": "1.2.16.1", "libnl": "3.12.0",
+                           "wpa_supplicant": "2.12", "libva": "2.24.1", "power": "M16",
+                           "intel-gmmlib": "22.10.2", "intel-media-driver": "26.4.3"})
+else:
+    base = json.loads(Path("m19/input/audit.json").read_text())
 apps = "nu niri terminal zed files pinyin player panel codex-acp codex bwrap node npm bun deno mise go uv uvx pip python python3".split()
 removed = re.compile(
     r"^(?:zed|codex-acp|codex-resources|gpui|node_modules|chromium|chrome|lspci|setpci|pcilmr|pci\.ids|prerr\.properties|"
@@ -22,6 +35,8 @@ removed = re.compile(
     r"(?:$|[._-])", re.I)
 private = re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32}")
 secret = {"wpa_supplicant.conf", "authorized_keys", "operator.pub", "auth.json", "credentials.toml"}
+if clean:
+    secret.update({"ux-serial", "ux-fstab", "networks.conf", "id_ux_build", ".netrc"})
 files = {"/.m19-base", "/.m19-xattrs"}  # generated directly in newc
 elf, search, links, references, privileged, firmware, digests = {}, {}, {}, {}, {}, {}, {}
 errors = []
@@ -171,8 +186,11 @@ target.update({"gcc": "15.3.0",
                "mpfr": "4.2.2", "mpc": "1.4.1", "zstd": "1.6.0 (static)", "os": "M19"})
 if m22:
     for name in "gcc binutils gmp mpc mpfr pkgconf libcap ffmpeg vulkan-headers vulkan-sdk wayland-protocols libpthread-stubs".split():
-        target.pop(name)
-    target.update(os="M22", gcc_runtime="15.3.0")
+        if clean:
+            target.pop(name, None)
+        else:
+            target.pop(name)
+    target.update(os="M23" if clean else "M22", gcc_runtime="15.3.0")
 report = dict(profile=profile, target=target, firmware=firmware, elf=elf,
               library_strings=references, privileged=privileged, sha256=digests)
 (out / "audit.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

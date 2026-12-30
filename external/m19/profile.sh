@@ -7,7 +7,17 @@ test -d m19/root
 sed -e 's/m18/m19/g; s/M18/M19/g' \
     -e 's|mkdir -p data|mkdir -m700 -p home/share|; s| /data ext4 | /home/share ext4 |' \
     -e 's|LABEL=M19DATA|UUID=9873f967-b132-4fb4-86ec-61340155da86|' \
-    m19/src/m18/profile.sh | bash -s -- "$1" "$2"
+    "${3:-m19/src}/m18/profile.sh" | bash -s -- "$1" "$2" "${3:+clean}"
+
+if [[ $# = 3 ]]; then
+    src=$3
+    cd m19/root
+    rmdir home/desktop
+    sed -i '/<application .*executable="chromium\|<application .*executable="chrome"/,/<\/application>/d' usr/share/drirc.d/00-mesa-defaults.conf
+    bash "$src/m19/session.sh" "$1"
+    sed -i 's|^PATH=|PATH=/home/share/.local/share/buildroot/rust-shims:|' etc/share.env
+    exit
+fi
 
 if [[ $1 = ux ]]; then
     # This M16 logind client runs as share. Never resolve a user's Niri as root.

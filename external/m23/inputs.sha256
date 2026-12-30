@@ -3,6 +3,8 @@
 1d2b102ca3cad8a2c0af5827c07dd89c172f343d77e8c4d626d83ac6e95b6fe2  wireless-regdb-2026.09.03  https://cache.nixos.org/nar/1xp3kk2g8gpw8q1gh085w4k2kd26y10i59jxx9r604zpifs6mqyk.nar.zst
 293790d1e72e0d14cb17946e2bda1e3a0055be2a368d413a4db664c02ec7ee59  systemd-262.2  https://cache.nixos.org/nar/0v5kigx6lhd5nxaigrl7zknzdnx51kbqzr5q07a1lxn19vfrk3sj.nar.zst
 6beeebf6e05038d31770f0d64d76f7c426800a7e51dc11c5c56d98d779e4b786  GenuineIntel.bin  https://raw.githubusercontent.com/intel/Intel-Linux-Processor-Microcode-Data-Files/4b73c1f1ec867af894826718ce90d641924a4267/intel-ucode/06-bd-01
+d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964  NotoSansSC-VF.ttf  https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/Variable/TTF/Subset/NotoSansSC-VF.ttf
+6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  NotoSansSC-LICENSE  https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/LICENSE
 f1d0b1dec81dab6f523cd098507763487b0d4bd7fd2c87582f154128719be03b  rustc  https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-x86_64-unknown-linux-gnu.tar.xz
 4591b6486594ded52ecd6135db95bf9355bbd3ca7a380888b141528bbcf9a5d4  rust-std  https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-x86_64-unknown-linux-gnu.tar.xz
 7e29ce07d7c6e92d1826870575ba27d57fff6cb3e754aa57d99099cb88fab35d  cargo  https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-x86_64-unknown-linux-gnu.tar.xz
