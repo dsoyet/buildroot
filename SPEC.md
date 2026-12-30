@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-当前目标为第 12 节的自包含 Rust 基础系统。M0–M17 及其验收记录按历史 Profile 保留，旧阶段专用约束不扩展到 M18。首个实际可用目标为在原生 Wayland 桌面上运行 Zed，通过 Codex ACP 继续开发和维护系统。
+当前目标为第 13 节的 M19。M0–M18.2 的源码、补丁、测试入口、构建及验收记录按历史 Profile 保留。与早期阶段不同的要求以第 13 节为准。
 
 ### 1.1 设计原则
 
@@ -32,11 +32,11 @@
 | 基础用户态 | 按需选择原生工具、Rust 工具及最小兼容组件 | 不预装完整 GNU 或 BusyBox 工具集合 |
 | 图形基础 | DRM/KMS、Mesa、Wayland | 不支持 X11/XWayland |
 | 窗口管理 | Niri | 纯 Wayland 会话 |
-| 编辑器 | Zed | 原生 Wayland、尽可能去除非必要功能及依赖 |
-| AI 开发 | Codex ACP | 通过 Zed 使用 Codex，独立管理凭据 |
-| 用户应用 | Niri、Zed、Terminal、输入法等 | M18 由 Cargo 独立管理，移除 Chromium |
+| 编辑器 | 暂不指定 | M19 不提供 IDE |
+| AI 开发 | 原生 Codex CLI | Terminal 直接使用，凭据保存在用户盘 |
+| 用户应用 | Nushell、Niri、Terminal、Files、Player、Pinyin、Panel、Codex CLI | 用户在启动后的 Linux 内使用 Cargo 管理 |
 
-M18 仅保留图形基础库和必要系统后端，桌面、ACP 客户端和普通工具位于数据盘。表中列出长期选型并不授权提前实现。
+M19 基础系统只提供 OS 基础设施。桌面、开发项目和个人状态位于持久盘。表中列出长期选型并不授权提前实现。
 
 ### 2.1 依赖边界
 
@@ -415,3 +415,36 @@ task m18:build、m18:package、m18:test、m18:run。先用已有用户态探测�
 Ctrl+Alt+C 启动自定义 Codex ACP，优先使用 /data/desktop/cargo/bin/codex-acp 和相邻的 codex-resources/bwrap，保留沙箱及权限控制，不依赖在线 Registry、Node.js、npm 或本地浏览器。支持用户在其他设备完成 Device Code 认证。优先使用 ACP 认证入口，缺少此方式时由 /data 上兼容的独立原生 Codex CLI 通过 codex login --device-auth 共享本机认证状态。凭据仅留设备，按需通过 os save 保存到未加密的设备私有 UKI。
 
 仅验证 Shell 识别、环境捕获、终端与 Cargo、无盘维护回退、原生 ACP 协议初始化、项目会话或认证入口及 Device Code 路径。真实认证和模型调用由用户另行确认。
+
+## 13. M19 原生 Cargo 应用与持久化存储
+
+### 13.1 边界和启动
+
+以 M18.2 860d866 为基线。UEFI 直启 ESP 的 EFI/Linux/buildroot.efi，沿用第 12 节自包含 UKI、读写 RAM 根、systemd、glibc、原生工具链、硬件驱动、图形、声音、网络和维护能力。保留 os、特权电源和无线后端、必要的系统集成文件及设备身份。只补齐从应用源码确认需要的开发接口，复用已验收内核、固件、Mesa、GCC、SDK、下载缓存和基础树。禁止新增通用包管理器、Nix、容器运行时、OverlayFS、Node.js、浏览器或 IDE。
+
+M19 彻底移除 Zed、GPUI 与 Codex ACP 专用载荷、配置生成、快捷键、启动、构建、发布、验收及跨应用硬编码。根据实际依赖裁剪，保留共享库、字体、Portal 和沙箱。维护可独立使用 sh、SSH 和开发链。数据盘缺失或空白均不阻塞维护。应用安装后以 desktop 启动纯 Wayland Niri、Terminal 和 Nushell，保留 Files、Player、Pinyin、Panel、Intel Xe 与 Vulkan 绘制。特权进程不得从用户路径解析命令。
+
+### 13.2 持久化及系统维护
+
+仅将指定 ext4 以 nosuid,nodev 挂载一次至 /mnt，不使用 /data 或 Home bind mount。空盘安全初始化，根目录由 root 控制，不跟随用户链接。desktop 的 HOME 为 /mnt/home/desktop，含 .config、.local、.ssh、.codex、.cargo。源码置于 /mnt/src，私有文件置于 /mnt/files，CARGO_HOME 为用户的 .cargo，CARGO_TARGET_DIR 为 /mnt/cache/cargo-target。个人配置、下载缓存和认证只保存在用户盘，跨重启无需保存 UKI。
+
+沿用第 12.3 节维护锁、设备、来源、权限、内容、冲突和恢复校验。os save 完全排除 /mnt 及其他挂载内容，不封装个人 Home。os update 和 rollback 仅切换系统并保护用户盘。os build、status、logs、cancel、resume 和 export 通过受限构建端操作通用系统镜像。公共产物无设备凭据，禁止将私有镜像、用户数据或密钥发送至远程构建机或代码仓库。
+
+### 13.3 软件来源
+
+Nushell、Niri 优先采用 dsoyet 的上游 Fork。Terminal、Files、Player、Pinyin、Panel 分别使用 dsoyet 的独立仓库。保留既有来源、历史、许可、锁文件、应用补丁和实际所需特性。复用必要的 wgpu-hal 补丁。资源随源码定位，禁止构建机绝对路径。普通 Rust 应用由启动后的 desktop 用户执行 cargo install --locked --git URL --rev COMMIT，按目标选择 package、bin 和 features。支持真实的安装记录、升级、卸载和重装，不复制应用二进制、不引入自制数据库或安装服务、不重封 UKI。
+
+Codex CLI 同样由 Cargo 从 dsoyet/codex 构建、安装、升级、卸载和重装，无预编译例外。独立工作树基于 openai/codex 的 rust-v0.137.0，保留上游 Git 历史、许可、Cargo.lock，在 Fork 中维护必要适配。按实际 workspace 固定 package、bin、features 和提交，使用已有原生工具链和最小沙箱辅助程序。不得依赖官方二进制、npm 或本机浏览器。Terminal 和 Nushell 支持原生 TUI、codex login --device-auth、codex exec、会话恢复、项目工作目录、Git、文件读写、命令执行、Linux 沙箱和权限确认。仅由用户手动完成真实登录和模型调用。
+
+### 13.4 验收与迁移
+
+采用独立工作树、输出和测试盘，只读复用历史缓存。先完成虚拟机必要验收，记录实际耗时、复用及未通过项。仅主控可操作真机部署、格式化和重启。
+
+| 编号 | 必要行为 |
+| --- | --- |
+| T01–T03 | UEFI 直启，无 Zed、ACP、Chromium 或 Node.js，空白 ext4 挂载至 /mnt |
+| T04–T06 | 普通用户从固定 GitHub 源码安装全部应用，核对 cargo install --list，至少一次卸载并重装 |
+| T07–T09 | Niri、Terminal、Nu 会话，原生 GPU 绘制，源码安装的 Codex CLI 的版本、TUI、设备码入口和沙箱命令执行 |
+| T10–T13 | 用户配置及文件跨重启，os save 生成的 UKI 不含用户盘测试文件，无盘维护，依赖、权限和秘密审计 |
+
+真机重新核对 UX5406SA、Samsung MZVL21T0HCLR-00B00、序列号 S676NL0W386565、约 222.5 GiB 的 ext4 p5、PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602 及卸载状态。用户已明确本次不备份 p5 和个人数据。虚拟机通过后列出目标和无备份结果，取得最终确认后才可格式化该分区。允许在已核对的 ESP 上更新 Buildroot 专用 UKI 并保留上版，不修改其他分区、其他 EFI 文件、BootOrder 或 Secure Boot。保留设备级配置和身份，不把旧 Home 重新打包。旧 M17/M18 完整恢复需要独立备份重建旧分区布局和内容，再配对旧 UKI；本次放弃备份会丢失未另存的资料，单独启动旧 UKI 无法恢复。仅做必要的内屏、输入、Wi-Fi、SSH、GPU、应用与持久化检查。
