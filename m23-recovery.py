@@ -1,15 +1,18 @@
-"""Export the public M23 profiles or boot just the new QEMU image on WHPX."""
+"""Export the public M23 profiles or boot the new QEMU image on KVM or WHPX."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
+import sys
 import tempfile
 
 import remote
 from external.m23.gateway import worker
 
-ROOT = Path("dist/m23")
+ROOT = Path("dist/m23/public")
 FILES = ("buildroot.efi", "kernel.config", "files.txt", "audit.json")
 BUILD = ("build.config", "busybox.config", "host.txt", "packages.json", "sources.tsv", "sources.sha256")
 
@@ -46,10 +49,28 @@ def export():
 def test():
     import m19vm
 
-    out = (ROOT / "qemu").resolve()
+    linux = sys.platform == "linux"
+    out = (Path("../qemu") if linux else ROOT / "qemu").resolve()
     verify(out)
-    work = Path(tempfile.mkdtemp(prefix="whpx-", dir=out))
-    m19vm.esp(out, work)
+    work = Path(tempfile.mkdtemp(prefix="kvm-" if linux else "whpx-", dir=out))
+    command = None
+    if linux:
+        # Use Debian's QEMU and blank OVMF store. The only writable disks are
+        # disposable files and a virtual FAT directory within this test run.
+        fw = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF")).resolve()
+        boot = work / "esp/EFI/BOOT"
+        boot.mkdir(parents=True)
+        shutil.copyfile(out / "buildroot.efi", boot / "BOOTX64.EFI")
+        shutil.copyfile(fw / "OVMF_VARS_4M.fd", work / "vars.fd")
+        command = [
+            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4",
+            "-m", "4096M", "-display", "none", "-serial", "stdio", "-monitor", "none",
+            "-no-reboot", "-nic", "none", "-drive", f"if=pflash,format=raw,readonly=on,file={fw / 'OVMF_CODE_4M.fd'}",
+            "-drive", "if=pflash,format=raw,file=vars.fd", "-drive", "file=fat:rw:esp,format=raw,if=none,id=esp",
+            "-device", "virtio-blk-pci,drive=esp,serial=m19-esp",
+        ]
+    else:
+        m19vm.esp(out, work)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     checks = m19vm.MAINTENANCE_BASE + r"""
 grep -F 'm19.profile=qemu m19.rev=@REV@ m19.kind=public m19.home=share ' /proc/cmdline
@@ -65,7 +86,7 @@ test ! -s /run/failed
 echo M23-T05-PASS
 """
     print(work)
-    m19vm.boot(work, False, checks.replace("@REV@", revision))
+    m19vm.boot(work, False, checks.replace("@REV@", revision), vm_command=command)
     if b"M23-T05-PASS" not in (work / "maintenance.log").read_bytes():
         raise RuntimeError("Missing M23 boot result")
 

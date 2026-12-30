@@ -1,5 +1,4 @@
 """Disposable WHPX disks and an EDK II file-path boot entry. Never opens a host device."""
-from compression import zstd
 import hashlib
 from pathlib import Path
 import shutil
@@ -36,6 +35,7 @@ def variables(template, output):
 
 
 def disks(out, work):
+    from compression import zstd
     from pyfatfs.PyFat import PyFat
     from pyfatfs.PyFatFS import PyFatFS
 

@@ -154,7 +154,7 @@ def check_frame(work, log):
     print(f"Terminal frame verified in {png}")
 
 
-def boot(work, desktop, checks=None, data=None, extra=(), timeout=120):
+def boot(work, desktop, checks=None, data=None, extra=(), timeout=120, vm_command=None):
     phase = "desktop" if desktop else "maintenance"
     log = work / f"{phase}.log"
     if checks is None:
@@ -163,7 +163,8 @@ def boot(work, desktop, checks=None, data=None, extra=(), timeout=120):
             checks = DESKTOP + DEVICE.replace("@SOURCE@", Path("external/m19/tests/codex-pty.c").read_text())
     script = (START + checks + SUCCESS).encode()
     (work / "test.raw").write_bytes(script + b" " * (-len(script) % 512))
-    args = command(work, desktop, True, data) + ["-drive", "file=test.raw,format=raw,if=virtio,readonly=on", *extra]
+    args = (vm_command or command(work, desktop, True, data)) + [
+        "-drive", "file=test.raw,format=raw,if=virtio,readonly=on", *extra]
     start = time.monotonic()
     with log.open("wb") as output, subprocess.Popen(
         args, cwd=work, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, bufsize=0

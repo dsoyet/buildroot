@@ -398,7 +398,10 @@ tasks:
       - uv run --no-project python m23-recovery.py export
   m23:test:
     cmds:
-      - uv run --no-project --with pyfatfs --with "setuptools<81" python m23-recovery.py test
+      - cmd: python3 m23-recovery.py test
+        platforms: [linux]
+      - cmd: uv run --no-project --with pyfatfs --with "setuptools<81" python m23-recovery.py test
+        platforms: [windows]
   m23:release:
     cmds:
       - uv run --no-project python external/m23/release.py m23 {{.CLI_ARGS}}

@@ -18,7 +18,8 @@ import tomllib
 ROOT = Path("dist/m23")
 HERE = Path("external/m23")
 URL = "https://github.com/dsoyet/buildroot/releases/download"
-BUILD = ROOT / "build"
+PUBLIC = ROOT / "public"
+BUILD = PUBLIC / "build"
 PROFILES = ("qemu", "ux")
 SDK_SOURCE_SHA = "003f3bb2837fd3a9d474a8f6802aa7fa8a32e593cc85411e88298494cf864f8f"
 RC_SUMS = "b8491994beff8a5a4ccdf814fe3322f930e764fd70aee3a38e51e4bed5879e7f"
@@ -163,7 +164,7 @@ def system_sources(out):
     lock = HERE / "panel-control/Cargo.lock"
     crates = {p["checksum"] for p in tomllib.loads(lock.read_text())["package"] if "checksum" in p}
     with tarfile.open(out / "system-sources.tar", "w") as tar:
-        with tarfile.open(ROOT / "legal-info.tar") as archive:
+        with tarfile.open(PUBLIC / "legal-info.tar") as archive:
             for item in archive:
                 if item.isdir():
                     continue
@@ -226,7 +227,7 @@ def system(out, assets, entries, rev):
             scan(path.name, data)
             member(tar, path.name, data)
         for profile in PROFILES:
-            src = ROOT / profile
+            src = PUBLIC / profile
             name = f"buildroot-{profile}.efi"
             checks = dict(line.split()[::-1] for line in (src / "SHA256SUMS").read_text().splitlines())
             for file in ("audit.json", "files.txt", "kernel.config", "buildroot.efi"):

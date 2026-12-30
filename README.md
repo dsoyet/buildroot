@@ -40,7 +40,9 @@ done
 
 [build.sh](external/m23/build.sh) 从 Release 获取 `x86_64-linux-15.3.0.tar.zst`，先核对 [External SDK 摘要](external/m22/cross.toml)，再解至 `out/sdk`。M22 文件中的本地 source 只记录原始出处。Buildroot 2026.11、Linux 6.18.7、两套内核配置和 [Buildroot 配置](external/m23/build_defconfig) 都已固定。Buildroot 包从其下载地址和镜像取回，强制核查上游 hash 文件。可预填 `dl/` 的公开源码归档及 `downloads/` 的[锁定输入](external/m23/inputs.sha256)，不能放入已解压工具链、对象、根树或 UKI。Mesa 的主机着色器工具使用[预编译 Debian LLVM/Clang](external/m10/graphics.sha256)。Rust 使用官方组件。两个 Profile 共享本轮基础用户态，输出各自的 buildroot.efi、kernel.config、files.txt、audit.json 和 SHA256SUMS。
 
-在现有 7945HX 上工作区位于隔离根 `/var/lib/machines/br-m23/work`，由 systemd 的 RootDirectory 映射为 `/work`。在控制机使用 SSH、Task、uv、Python 3.14+ 和已有的 WHPX/EDK II 环境，以同一提交运行 `task m23:export` 和 `task m23:test`。前者只取通用镜像、清单与对应源码，后者使用新建的虚拟 ESP 启动 QEMU。用 `task m23:release` 在 dist/m23/release 准备并扫描资产，默认从候选版取得 SDK，不执行上传。发布新版本需独立 Tag，禁止覆盖已发布文件。正式版的 SDK 对应源码按清单关联到 [m23-rc1](https://github.com/dsoyet/buildroot/releases/tag/m23-rc1) 的分卷，需一同保留。
+虚拟机验证使用 Debian 的 qemu-system-x86 和 ovmf。给普通用户开放 /dev/kvm，从 /work/repo 运行 `python3 m23-recovery.py test` 或 `task m23:test`。默认从 /usr/share/OVMF 读取 4M 模板，可用 OVMF_DIR 指向已校验的解包目录。测试只用本次构建的 QEMU UKI，在临时目录创建虚拟 ESP 和变量副本，无需旧测试盘或 Windows。Windows 上仍可使用已有的 WINQ 11.2、WHPX 和 EDK II 在导出后运行同一任务。
+
+在现有 7945HX 上工作区位于隔离根 `/var/lib/machines/br-m23/work`，由 systemd 的 RootDirectory 映射为 `/work`。在控制机使用 SSH、Task、uv 和 Python 3.14+，以同一提交运行 `task m23:export`，只取通用镜像、清单与对应源码至 dist/m23/public。用 `task m23:release` 在 dist/m23/release 准备并扫描资产，默认从候选版取得 SDK，不执行上传。发布新版本需独立 Tag，禁止覆盖已发布文件。正式版的 SDK 对应源码按清单关联到 [m23-rc1](https://github.com/dsoyet/buildroot/releases/tag/m23-rc1) 的分卷，需一同保留。
 
 ### 路径 B　Zenbook 空白 Home
 
