@@ -26,7 +26,7 @@ for file in dl/extras/*.tar.*; do
 done
 
 bash "$ext/m8/build.sh" "$out"
-"$out/host/bin/x86_64-linux-gcc" -Wall -Wextra -Werror -Os -s -Im8/sdk/usr/include -Lm8/sdk/usr/lib \
+"$out/host/bin/x86_64-linux-gcc" -Wall -Wextra -Werror -Os -s -I"$ext/m8" -Im8/sdk/usr/include -Lm8/sdk/usr/lib \
     "$ext/m10/audio.c" -lasound -lm -o m10/audio
 bash "$ext/m10/network.sh" "$out" "$ext/m15/wpa.config"
 install -Dm755 "$out/build/openssh-10.6p2/ssh-keygen" m10/network/root/usr/bin/
