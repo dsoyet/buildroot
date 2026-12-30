@@ -34,7 +34,11 @@ test "$profile" = UX5406SA
 "${git[@]}" merge-base --is-ancestor "$origin" "$rev"
 export HOME=$PWD/home
 mkdir -p "$HOME"
-for entry in dl m2-sdk m3 m8 m11 m14 m18 m51 ux17; do
+entries="m3 m8 m18 m51 ux17"
+if ! "${git[@]}" cat-file -e "$rev:external/m22/cross.sh" 2>/dev/null; then
+    entries="$entries dl m2-sdk m11 m14"
+fi
+for entry in $entries; do
     ln -sfn "../$entry" "$entry"
 done
 tmp=$(mktemp -d)
@@ -48,6 +52,10 @@ for stage in m20 m21; do
         mv "$tmp/external/$stage" "$tmp/external/m19/"
     fi
 done
+if "${git[@]}" cat-file -e "$rev:external/m22/cross.sh" 2>/dev/null; then
+    "${git[@]}" archive "$rev" external/m22 external/busybox.seed external/m4/tools.seed | tar -xf - -C "$tmp"
+    mv "$tmp/external"/{m22,busybox.seed,m4} "$tmp/external/m19/"
+fi
 rsync -rcli --delete "$tmp/external/m19/" m19/src/
 bash m19/src/build.sh ux "$rev"
 bash m19/src/package.sh ux "$rev"

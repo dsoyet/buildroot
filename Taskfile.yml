@@ -361,6 +361,12 @@ tasks:
   m22:sdk:
     cmds:
       - uv run --no-project python m22sdk.py
+  m22:build:
+    cmds:
+      - uv run --no-project python m19.py build --m22 --profile {{default "qemu" .PROFILE}}
+  m22:package:
+    cmds:
+      - uv run --no-project python m19.py package --m22 --profile {{default "qemu" .PROFILE}}
   m22:kvm:
     cmds:
       - uv run --no-project python m20kvm.py m22

@@ -107,28 +107,27 @@ def archive(frame, expected):
         if stat.S_ISREG(int(h[14:22], 16)):
             sizes["/" + name] = length
         pos = ((end + 3) & ~3) + ((length + 3) & ~3)
-    if expected in ("saved", "m21-saved"):
-        m21 = expected == "m21-saved"
-        marker = "/etc/m21-saved" if m21 else "/etc/m20-saved"
+    if expected in ("saved", "m21-saved", "m22-saved"):
+        marker = "/etc/m20-saved" if expected == "saved" else "/etc/" + expected
         if (marker not in names or "/home/share" not in names
                 or any(name.startswith("/home/share/") for name in names)):
             raise ValueError("Invalid os save persistence boundary")
-        if m21:
+        if expected != "saved":
             check_runtime(names)
-        print("M21-T10-PASS" if m21 else "M20-T11-PASS")
+        print({"saved": "M20-T11-PASS", "m21-saved": "M21-T10-PASS", "m22-saved": "M22-T16-PASS"}[expected])
     elif expected is not None and names != expected:
         raise ValueError(f"Packed inventory differs from audited tree: {sorted(names ^ expected)[:10]}")
     return dict(zstd_bytes=len(frame), newc_bytes=len(data), **inventory(sizes))
 
 
 def baseline(profile, stage="m20"):
-    previous = {"m20": "m19", "m21": "m20"}[stage]
+    previous = {"m20": "m19", "m21": "m20", "m22": "m21"}[stage]
     base = Path("dist") / previous / profile
     out = Path("dist") / stage / profile
     out.mkdir(parents=True, exist_ok=True)
     sums = dict(line.split()[::-1] for line in (base / "SHA256SUMS").read_text().splitlines())
     inputs = ["audit.json", "buildroot.efi"]
-    if stage == "m21":
+    if stage in ("m21", "m22"):
         inputs.append("native-sdk.cpio.zst")
     for name in inputs:
         with (base / name).open("rb") as file:
@@ -137,10 +136,10 @@ def baseline(profile, stage="m20"):
     report = json.loads((base / "audit.json").read_text())
     stats = measure(base / "buildroot.efi", profile)
     stats.update(sha256=sums["buildroot.efi"], home_sdk_bytes=0, elf=report["elf"])
-    if stage == "m21":
+    if stage in ("m21", "m22"):
         sdk = report["sdk"]
         if sdk["sha256"] != sums["native-sdk.cpio.zst"]:
-            raise ValueError("Unexpected M20 SDK")
+            raise ValueError(f"Unexpected {previous} SDK")
         stats.update(home_sdk_bytes=sdk["payload_bytes"], sdk_zstd_bytes=sdk["zstd_bytes"],
                      sdk_sha256=sdk["sha256"])
         # Record every consumer of the compiler runtimes, including rustdoc
@@ -167,6 +166,38 @@ def check_runtime(names, m21=True):
         if (component(name) not in allowed
                 or name.endswith(("/cmake", "/ninja", "/make", "/gdb", "/native-sdk.cpio.zst"))):
             raise ValueError(f"Unexpected development file in UKI: {name}")
+
+
+def external(profile):
+    import re
+    import tomllib
+    out = Path("m19/images")
+    path = out / "audit.json"
+    report = json.loads(path.read_text())
+    names = set((out / "files.txt").read_text().splitlines())
+    names = {name for name in names if not name.startswith("/dev/")}
+    check_runtime(names)
+    if names.intersection({"/usr/bin/sdk-init", "/usr/lib/native-sdk.sha256"}):
+        raise ValueError("Unexpected system SDK pin")
+    (out / "files.txt").write_text("".join(name + "\n" for name in sorted(names)))
+    current = measure(out / "buildroot.efi", profile, names)
+    old = Path("m19/baseline.json")
+    if old.exists():
+        before = json.loads(old.read_text())
+        if before["profile"] != profile or before["kernel_sha256"] != current["kernel_sha256"]:
+            raise ValueError("Incorrect M21 baseline")
+        report["m21"] = before
+    cross = tomllib.loads(Path("m19/src/m22/cross.toml").read_text())["cross"]
+    log = (out / "build.log").read_text()
+    built = sorted(set(re.findall(r"^>>> (\S+) .* Building$", log, re.M)))
+    if ("BR2_TOOLCHAIN_EXTERNAL=y" not in (out / "build.config").read_text().splitlines()
+            or cross["sha256"] not in log or "busybox" not in built
+            or any(re.search(r"gcc|binutils|rust|llvm|glibc", p) for p in built)):
+        raise ValueError(f"Unexpected Buildroot build history: {built}")
+    if report["sha256"]["/usr/bin/busybox"] != hashlib.sha256(Path("cross/target/usr/bin/busybox").read_bytes()).hexdigest():
+        raise ValueError("Stale BusyBox")
+    report.update(m22=current, cross=cross, buildroot_built=built)
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 
 
 def package(profile):
@@ -232,5 +263,7 @@ if __name__ == "__main__":
         baseline(*sys.argv[2:])
     elif sys.argv[1] == "saved":
         measure(Path(sys.argv[2]), "qemu", "m21-saved" if sys.argv[3:] == ["m21"] else "saved")
+    elif Path("m19/src/m22/cross.sh").is_file():
+        external(sys.argv[1])
     else:
         package(sys.argv[1])

@@ -13,6 +13,7 @@ profile = sys.argv[1]
 sdk = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 root, out = map(Path, ("m19/root", "m19/images"))
 m21 = Path("m19/src/m21").is_dir()
+m22 = Path("m19/src/m22/cross.sh").is_file()
 base = json.loads(Path("m19/input/audit.json").read_text())
 apps = "nu niri terminal zed files pinyin player panel codex-acp codex bwrap node npm bun deno mise go uv uvx pip python python3".split()
 removed = re.compile(
@@ -135,7 +136,10 @@ for tool in required:
         errors.append("Missing " + tool)
 for tool in "cc g++ ld pkgconf".split():
     path = "/usr/bin/" + tool
-    if (("/sdk" if sdk is not None else "") + path not in files
+    if m22:
+        if path in files:
+            errors.append("Unexpected tool: " + path)
+    elif (("/sdk" if sdk is not None else "") + path not in files
             or (sdk is not None and path in files)):
         errors.append("Missing or misplaced " + tool)
 if privileged != base["privileged"] or (root / "usr/bin/busybox").stat().st_mode & 0o7777 != 0o755:
@@ -165,6 +169,10 @@ if not m21:
 target.update({"gcc": "15.3.0",
                "binutils": "2.46.1", "pkgconf": "2.3.0", "glibc": "2.44", "gmp": "6.3.0",
                "mpfr": "4.2.2", "mpc": "1.4.1", "zstd": "1.6.0 (static)", "os": "M19"})
+if m22:
+    for name in "gcc binutils gmp mpc mpfr pkgconf libcap ffmpeg vulkan-headers vulkan-sdk wayland-protocols libpthread-stubs".split():
+        target.pop(name)
+    target.update(os="M22", gcc_runtime="15.3.0")
 report = dict(profile=profile, target=target, firmware=firmware, elf=elf,
               library_strings=references, privileged=privileged, sha256=digests)
 (out / "audit.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

@@ -63,7 +63,7 @@ def maintenance(stage):
     work = Path(mkdtemp(prefix=stage + "-", dir=OUT))
     m19vm.esp(OLD if stage == "m19" else OUT, work)
     checks = m19vm.MAINTENANCE
-    if stage == "m21":
+    if stage in ("m21", "m22"):
         checks = m19vm.MAINTENANCE_BASE + r"""
 systemd-run --quiet --wait --pipe --uid=share /usr/bin/desktop-shell -ec '
     test "$SHELL" = /bin/sh

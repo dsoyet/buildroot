@@ -15,10 +15,12 @@ import ux
 def worker(command, sync=False, baseline=None, stage="m19"):
     archive = None
     prefix = ""
-    if stage in ("m20", "m21"):
-        prefix = f"""cd {stage}
+    folder = "m22-os" if stage == "m22" else stage
+    if stage in ("m20", "m21", "m22"):
+        entries = "m3 m8 m18 m51 ux17" if stage == "m22" else "dl m2-sdk m3 m8 m11 m14 m18 m51 ux17"
+        prefix = f"""cd {folder}
 mkdir -p m19
-for entry in dl m2-sdk m3 m8 m11 m14 m18 m51 ux17; do
+for entry in {entries}; do
     ln -sfn "../$entry" "$entry"
 done
 """
@@ -28,7 +30,8 @@ done
         names = subprocess.check_output([
             "git", "ls-files", "-z", "--", "external/m19", "external/m16/idle.c",
             *(["external/m20"] if stage != "m19" else []),
-            *(["external/m21"] if stage == "m21" else []),
+            *(["external/m21"] if stage in ("m21", "m22") else []),
+            *(["external/m22", "external/busybox.seed", "external/m4/tools.seed"] if stage == "m22" else []),
             "external/m17/os.rs", "external/m17/console.rs", "external/m51/process.py",
             *("external/m18/" + name for name in
               "os.patch os-update.rs profile.sh image.rs tree.rs dev.sh".split())
@@ -49,8 +52,8 @@ tar xf - -C "$tmp"
 if test -f "$tmp/baseline.json"; then mv "$tmp/baseline.json" m19/baseline.json; fi
 rsync -rc --delete "$tmp/" m19/src/
 """ + command
-    remote.ssh(f"install -d -o 1000 -g 1000 {m10.BASE}/{stage} && "
-               + shlex.join([*remote.worker(stage), f"exec 9<{stage}; flock -n 9\n" + prefix + command]), input=archive)
+    remote.ssh(f"install -d -o 1000 -g 1000 {m10.BASE}/{folder} && "
+               + shlex.join([*remote.worker(folder), f"exec 9<{folder}; flock -n 9\n" + prefix + command]), input=archive)
 
 
 def main():
@@ -58,7 +61,7 @@ def main():
     parser.add_argument("action", choices=("build", "package", "test", "run"))
     parser.add_argument("--profile", choices=("ux", "qemu"), default="qemu")
     versions = parser.add_mutually_exclusive_group()
-    for stage in ("m20", "m21"):
+    for stage in ("m20", "m21", "m22"):
         versions.add_argument("--" + stage, dest="stage", action="store_const", const=stage, default="m19")
     args = parser.parse_args()
     stage = args.stage
@@ -78,7 +81,10 @@ def main():
         worker(f"bash m19/src/package.sh {args.profile} {rev}", stage=stage)
         names = {"buildroot.efi", "audit.json", "files.txt"}
         images = "m19/images/"
-        if stage != "m19":
+        if stage == "m22":
+            images = "m22-os/" + images
+            names.update(("build.log", "build.config"))
+        elif stage != "m19":
             images = stage + "/" + images
             names.add("native-sdk.cpio.zst")
         ux.fetch(images + "SHA256SUMS", out / "SHA256SUMS")

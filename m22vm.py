@@ -109,8 +109,68 @@ desktop /bin/sh -ec '
     (OUT / "user-home").write_text(work.name)
 
 
+def system():
+    """Only use synthetic Home and ESP. Verify the saved image after rolling back."""
+    from pyfatfs.PyFatFS import PyFatFS
+    from external.m20.audit import measure
+
+    checked(OUT, "buildroot.efi")
+    m20vm.OUT = OUT
+    m20vm.maintenance("m22")
+    work = Path(mkdtemp(prefix="system-", dir=OUT))
+    print(work, flush=True)
+    overlay(work, "user-home")
+    m19vm.esp(OUT, work)
+    old = checked(OLD, "buildroot.efi")
+    digest = hashlib.sha256(old).hexdigest()
+    if digest != "25a2c147977e368535e4c1490c8c75f9f6b4e97a3e0a212a943d39dc226056b5":
+        raise ValueError("Unexpected M21 QEMU release")
+    checks = desktop(False) + scripts("test.sh") + r"""
+desktop /bin/sh -ec '
+""" + RECORDS + r"""
+    records >/tmp/after
+    diff .cache/m22-before /tmp/after
+    test -z "$(systemctl --user --failed --no-legend --no-pager)"
+    systemctl --user show-environment | grep "/mise/shims:/usr/bin$"
+    /usr/bin/desktop-shell -c "gcc --version; cargo --version"
+    sh /run/m22/test.sh probe
+    unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
+    export CODEX_HOME="$XDG_RUNTIME_DIR/codex-test"
+    mkdir "$CODEX_HOME" src/m22-sandbox
+    cd src/m22-sandbox
+    git init -q
+    codex sandbox -- /bin/sh -ec "
+        gcc -dumpfullversion
+        rustc --version
+        cargo --version
+        mise which gcc
+        mise current rust"
+    test ! -e "$CODEX_HOME/auth.json"'
+echo M22-T13-T15-PASS
+echo saved >/etc/m22-saved
+os save
+cat /dev/vdd >/tmp/public.efi
+os update /tmp/public.efi 4f021c814b5b156e18f44af959f701bba0978147 @HASH@
+os rollback
+desktop /bin/sh -ec '
+""" + RECORDS + r"""
+    records >/tmp/after
+    diff .cache/m22-before /tmp/after'
+echo M22-T16-PASS
+"""
+    m19vm.boot(work, True, checks.replace("@HASH@", digest) + m20vm.SERVICES, DATA,
+               ["-drive", f"file={OLD / 'buildroot.efi'},format=raw,if=virtio,readonly=on"], timeout=240)
+    with PyFatFS(str(work / "esp.raw"), offset=1 << 20, read_only=True) as fs:
+        saved = fs.readbytes("EFI/Linux/buildroot.efi")
+    hashes = re.findall(rb"Installed ([0-9a-f]{64})\.", (work / "desktop.log").read_bytes())
+    if len(hashes) != 3 or hashes[0] != hashes[2] or hashes[0] != hashlib.sha256(saved).hexdigest().encode():
+        raise ValueError("Rollback digest mismatch")
+    (work / "saved.efi").write_bytes(saved)
+    measure(work / "saved.efi", "qemu", "m22-saved")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("snapshot", "user"))
+    parser.add_argument("mode", choices=("snapshot", "user", "system"))
     OUT.mkdir(parents=True, exist_ok=True)
-    {"snapshot": snapshot, "user": user}[parser.parse_args().mode]()
+    {"snapshot": snapshot, "user": user, "system": system}[parser.parse_args().mode]()

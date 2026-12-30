@@ -2,7 +2,7 @@
 set -euo pipefail
 test "$(id -u)" = 1000
 [[ $1 = ux || $1 = qemu ]] && [[ $2 =~ ^[[:xdigit:]]{40}$ ]] || exit 2
-case "$PWD" in /storage/brhello|/storage/brhello/os19|/storage/brhello/m20|/storage/brhello/m21) ;; *) exit 2 ;; esac
+case "$PWD" in /storage/brhello|/storage/brhello/os19|/storage/brhello/m20|/storage/brhello/m21|/storage/brhello/m22-os) ;; *) exit 2 ;; esac
 export PATH="$PWD/m51/host/bin:$PATH"
 cd m19
 rm -f built
@@ -31,9 +31,21 @@ if ! test -d m19/src/m21; then
     bash m19/src/dev.sh m19/dev
     rsync -a m19/dev/ m19/root/
 fi
+if test -f m19/src/m22/cross.sh; then
+    bash m19/src/m22/cross.sh
+    export PATH="$PWD/cross/host/bin:$PATH"
+    test "$(command -v x86_64-linux-gcc)" = "$PWD/cross/host/bin/x86_64-linux-gcc"
+    exec > >(tee -a cross/build.log) 2>&1
+    echo "Profile $1 revision $2"
+    echo "Linker $(command -v x86_64-linux-gcc)"
+    m3/rust/bin/rustc --version
+    bash m19/src/m22/runtime.sh
+fi
 bash m19/src/profile.sh "$1" "$2"
 bash m19/src/os.sh m19/root
-if test -d m19/src/m20; then
+if test -f m19/src/m22/cross.sh; then
+    sed -i 's|^PATH=|PATH=/home/share/.local/share/buildroot/rust-shims:|' m19/root/etc/share.env
+elif test -d m19/src/m20; then
     rm -rf m19/sdk
     if test -d m19/src/m21; then
         python3 -B m19/src/m21/sdk.py m19/root m19/sdk

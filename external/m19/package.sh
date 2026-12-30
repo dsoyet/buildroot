@@ -7,7 +7,13 @@ mkdir -p m19/images
 rm -f m19/images/SHA256SUMS m19/images/buildroot.efi
 m19/image build m19/input/buildroot.efi "$1" "$2" m19/root m19/images/buildroot.efi
 extra=()
-if test -d m19/src/m20; then
+if test -f m19/src/m22/cross.sh; then
+    python3 -B m19/src/audit.py "$1"
+    cp cross/.config m19/images/build.config
+    cp cross/build.log m19/images/
+    python3 -B m19/src/m20/audit.py "$1"
+    extra+=(build.config build.log)
+elif test -d m19/src/m20; then
     python3 -B m19/src/m20/audit.py "$1"
     extra+=(native-sdk.cpio.zst)
 else

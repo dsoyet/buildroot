@@ -11,7 +11,7 @@ sed -e 's/m18/m19/g; s/M18/M19/g' \
 
 if [[ $1 = ux ]]; then
     # This M16 logind client runs as share. Never resolve a user's Niri as root.
-    export PATH="$PWD/m51/host/bin:$PATH"
+    if ! test -f m19/src/m22/cross.sh; then export PATH="$PWD/m51/host/bin:$PATH"; fi
     protocol=$(x86_64-linux-gcc -print-sysroot)/usr/share/wayland-protocols/staging/ext-idle-notify/ext-idle-notify-v1.xml
     obj=$(mktemp -d)
     trap 'rm -rf "$obj"' EXIT
