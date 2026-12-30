@@ -456,10 +456,19 @@ fn encode(mut nodes: Tree) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-pub fn archive(path: &str, update_data: Option<Vec<u8>>) -> Result<Vec<u8>> {
+pub enum Source<'a> {
+    Public(&'a str),
+    Provision(&'a str),
+    Running,
+}
+
+pub fn archive(source: Source<'_>, update_data: Option<Vec<u8>>) -> Result<Vec<u8>> {
+    let (path, live, staged) = match source {
+        Source::Public(path) => (path, false, false),
+        Source::Provision(path) => (path, false, true),
+        Source::Running => ("/", true, false),
+    };
     let root = File::open(path)?;
-    let live = path == "/";
-    let staged = Path::new(path).is_absolute() && !live;
     let mut scan = Scan {
         live: live || staged,
         mount: mount_id(&root)?,

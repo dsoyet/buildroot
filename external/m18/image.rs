@@ -265,7 +265,7 @@ fn main() -> Result {
             img.write(
                 out,
                 (*profile == "qemu").then_some("m18/bzImage"),
-                tree::archive(root, None)?,
+                tree::archive(tree::Source::Public(root), None)?,
             )?;
         }
         ["provision", public, root, out] => {
@@ -278,13 +278,17 @@ fn main() -> Result {
                 "Wrong staging tree",
             )?;
             img.public = false;
-            img.write(out, None, tree::archive(root, None)?)?;
+            img.write(
+                out,
+                None,
+                tree::archive(tree::Source::Provision(root), None)?,
+            )?;
         }
         ["repack", current, out] => {
             let mut img = Image::verified(current)?;
             img.current()?;
             img.public = false;
-            img.write(out, None, tree::archive("/", None)?)?;
+            img.write(out, None, tree::archive(tree::Source::Running, None)?)?;
         }
         ["merge", current, new, out] => {
             let old = Image::verified(current)?;
@@ -295,7 +299,10 @@ fn main() -> Result {
                 "Invalid update origin",
             )?;
             img.public = false;
-            let archive = tree::archive("/", Some(zstd(&img.section(10)[img.early()..], false)?))?;
+            let archive = tree::archive(
+                tree::Source::Running,
+                Some(zstd(&img.section(10)[img.early()..], false)?),
+            )?;
             img.write(out, None, archive)?;
         }
         _ => return Err("Invalid image operation".into()),
