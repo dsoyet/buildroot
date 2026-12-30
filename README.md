@@ -1,8 +1,121 @@
 # buildroot
 
-M19 的 UEFI 直接启动 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、原生 Rust/Cargo、GCC、开发库和系统维护工具。ext4 直接挂到 `/home/share`，用户应用、工具链、源码、缓存和个人状态随 Home 持久化。设计以 [SPEC.md 第 13 节](SPEC.md) 为准。
+M20 由 UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Rust/Cargo 和系统维护。GCC 原生 SDK、用户应用、源码、缓存和个人状态随 ext4 上的 `/home/share` 持久化。设计见 [SPEC.md 第 14 节](SPEC.md)。
 
-## M19
+## M20
+
+### 从 M19 迁移
+
+保留 share（1000:1000）、Home 直挂、Niri、Nushell 和全部 Cargo 安装记录。使用同一 Profile 的公开镜像和 SDK，先在控制端校验 SHA256SUMS。旧版 M19 的布局标记、维护锁和更新协议继续使用。仅在设备所有者确认后，管理员可在设备上运行 `os update FILE REV SHA256`。三个参数分别为已核验的公开 UKI 路径、构建提交的完整哈希和 UKI 摘要。更新在本机合并系统身份，保留 `EFI/Linux/buildroot-previous.efi`。有冲突就停止。不执行旧版格式化、引导项注册或应用重装流程。
+
+重启后，以 **share** 在归档目录执行以下命令。已有 M19 应用可直接使用。只做开发环境更新时无需重启或 `os save`。
+
+~~~sh
+sdk-init native-sdk.cpio.zst
+gcc -print-sysroot
+cargo install --list
+~~~
+
+初始化程序复用系统现有的 SHA-256、Zstd 和 newc 实现，不需要额外解包命令。UKI 固定归档摘要，归档内的 ABI.SHA256 校验 glibc、动态加载器、libgcc_s 和 libstdc++。验证后在同一文件系统的临时目录解包并更名。重复运行逐文件核验，发现不一致即报错。路径为 `~/.local/share/buildroot/sdk/<归档 SHA-256>/usr/bin`，位于 Cargo、~/.local/bin、mise shims 之后、/usr/bin 之前。root 不使用这条 PATH。无盘时可用 sh、SSH、系统维护、rustc 和 Cargo，完整链接需先安装 SDK。
+
+`os save` 跳过 Home，`os update` 和 `os rollback` 只切换系统。新版摘要变化时先部署匹配归档再编译。旧版目录保留供回滚使用。回滚到 M19 时由原系统提供 GCC。私有 UKI 和上一版均可能含明文设备凭据，只留在受控设备上。
+
+### 空白 Home
+
+先部署 SDK。M19 固定的 mise 源码依赖 libz-ng-sys，构建过程需要 CMake 和 Ninja。已有 uv 环境的用户可直接执行 `sh external/m20/bootstrap.sh`，复用 M19 的 uv 缓存。新 Home 可使用相同 wheel 中的原生文件。先在 **Linux 构建机** 运行以下命令，其中 WHEELS 为 M19 的 m19-a/mise/wheels 或相同的两个 x86_64 wheel 所在目录。
+
+~~~sh
+python3 external/m20/bootstrap.py WHEELS bootstrap
+~~~
+
+将生成的 bootstrap 目录保留执行权限复制到用户缓存下，再在 **目标系统** 的项目根目录执行以下命令。只在本次编译的 PATH 中加入这两个工具，之后可删除临时副本。目标端不依赖 Python、Go 或预装的 mise。
+
+~~~sh
+sh external/m20/bootstrap.sh "$HOME/.cache/bootstrap"
+mise --version
+~~~
+
+按需选用 [M19 安装清单](external/m19/install.sh) 中的单项命令。Go 选用已验收的 `mise use -g go@1.27.5`，Deno 沿用 uv 提供的 libclang 18.1.1，bindgen 使用 GCC 的 sysroot。保留 CMake 4.5.2、Ninja 1.13.2，避免重复安装。
+
+### 构建与验收
+
+使用 CS64 现有 Task、uv、SSH、WINQ 和 7945HX 的 br-m51。M19 的两个公开导出目录用于重新测量基线，原 KVM 合成测试盘用于 WHPX 临时快照。保留 M19 的缓存和原始输出。每个 Profile 顺序执行，不并发写入同一远程目录。
+
+~~~sh
+task m20:test MODE=m19
+task m20:build
+task m20:package
+task m20:kvm
+task m20:test
+task m20:build PROFILE=ux
+task m20:package PROFILE=ux
+~~~
+
+输出至 dist/m20/{qemu,ux}/。audit.json 包含两版目录、组件、内核、压缩帧、newc 大小及差值，elf 和 sdk.elf 分别记录系统和开发工具的直接依赖及解释器，审计递归解析库和 RUNPATH。files.txt 只列实际 UKI 根归档路径，SDK 清单见 sdk.files。构建机使用隔离的 m20/ 输出和 M19 脚本，对照 dev.sh 的开发覆盖树拆分，沿用 M17 根树、M18 测试内核及已验收的 UX 内核。不重新构建 GCC、glibc、Mesa 或内核。
+
+7945HX 已注册的受限构建入口用 `uv run --no-project python external/m19/os-gateway.py --install` 更新一次，沿用原 SSH 身份和 os19 工作区。笔记本仍使用 `os build`、`os status`、`os export` 和 `os update`。远端作业同样生成独立 SDK，镜像导出协议只传 UKI。若 SDK 摘要变化，由控制端从该作业 os19/m19/images/ 获取并核验归档。
+
+### M20 裁剪依据
+
+在原始 M19 公开镜像内测量普通文件有效载荷。目录和组件大小使用字节，硬链接同一份数据只计一次。压缩率随相邻内容而变，单项不分摊 UKI 压缩量。
+
+| 组件 | M19 UKI 内 | M20 UKI 内 | 去向或保留理由 |
+| --- | ---: | ---: | --- |
+| GCC 驱动、cc1、cc1plus、LTO、辅助工具及数学库 | 152107216 | 0 | SDK 使用原 GCC 15.3.0 的相对 sysroot，修正 cc1plus 的绝对 RUNPATH |
+| Binutils 2.46.1 | 19862464 | 0 | SDK 含 GNU ld、as、ar、调试和检查工具 |
+| 头文件、静态库 | 59360761 | 0 | SDK 沿用 M19 头文件和静态库 |
+| CRT、链接脚本、pkgconf 与构建资源 | 1219669 | 0 | SDK 使用匹配的 glibc 2.44 和运行库链接，按 DT_NEEDED 补全 ld 的传递依赖 |
+| rustdoc | 12867704 | 0 | SDK 通过链接访问系统 rustlib |
+| rustc 和编译器驱动 | 164740192 | 164740192 | 原生 Rust 1.100.0 |
+| rust-std | 168145260 | 168145260 | 原生编译所需标准库和元数据 |
+| Cargo | 36100400 | 36100400 | 源码构建及安装 |
+| Rust libLLVM | 208242288 | 208242288 | librustc_driver、rust-lld 直接依赖。两种 Profile 的 Mesa 均未直接引用该库 |
+| Rust LLD 和 gcc-ld 适配程序 | 12252688 | 12252688 | 仅放到 PATH 时默认 cargo run 报 self-contained linker 缺失，rustc 在自身 sysroot 查找 |
+| 其余 LLVM 开发文件、Clang、libclang | 0 | 0 | 用户按需安装 |
+
+保留 glibc 加载器、libgcc_s、libstdc++、图形和音频运行库及供动态加载使用的共享库别名。Git、CA、SSH、curl 负责源码与维护传输。SDK 初始化复用现有维护二进制，无独立解包器。Make、CMake、Ninja、GDB 和完整开发文档未预装。唯一特殊权限程序仍为 D-Bus helper。依赖扫描覆盖打包路径、ELF 解释器、共享库及可识别的动态加载引用，未穷举所有运行分支。
+
+### M20 验收记录
+
+2026-12-30，基线 03e91ed，公开镜像构建提交 8202e4e。沿用实际发布的 M19 公开 UKI 及 SHA256SUMS。以下为文件字节数，newc 指解压后的根归档，UX 的早期微码另列。
+
+| 指标 | M19 | M20 | 变化 |
+| --- | ---: | ---: | ---: |
+| QEMU UKI | 344502784 | 260606976 | −83895808 |
+| QEMU 内核 | 7349248 | 7349248 | 0 |
+| QEMU Zstd | 336977126 | 253081413 | −83895713 |
+| QEMU newc | 958110064 | 711861408 | −246248656 |
+| UX UKI | 360342528 | 276428800 | −83913728 |
+| UX 内核 | 7119872 | 7119872 | 0 |
+| UX 微码 | 82432 | 82432 | 0 |
+| UX Zstd | 352963964 | 269050006 | −83913958 |
+| UX newc | 1015137064 | 768888408 | −246248656 |
+| UKI 中 GCC 和 Binutils | 171969680 | 0 | −171969680 |
+| UKI 中 LLVM 开发组件（含 Rust LLD） | 12252688 | 12252688 | 0 |
+| Home SDK 普通文件 | 0 | 245418044 | +245418044 |
+| WHPX 无盘到维护 Shell（秒） | 14.446 | 13.243 | −1.203 |
+| WHPX 无盘空闲占用（KiB） | 1153248 | 903812 | −249436 |
+
+WHPX 均用 4 vCPU、16 GiB、EDK II、无用户盘。启动时间从创建 QEMU 进程到识别串口提示符。基础命令完成后等 5 秒读取 MemTotal − MemAvailable，包含 RAM 根。每版各一次，保留 WHPX 寄存器 00002095 警告。该对比不代表真机桌面性能。
+
+- T01–T02 两个 Profile 内核哈希均未变。QEMU 与 UX 分别缩小 24.35% 和 23.29%。无盘维护、sshd、Cargo 和 rustc 版本查询通过。
+- T03–T06 7945HX KVM 使用 24 vCPU、48 GiB 和独立新建的 40 GiB 稀疏测试盘。拒绝错误归档，连续两次初始化通过。GCC 链接 Wayland 并输出 wl_display，G++ 输出 42。默认 cargo run 和带 C 对象的 build.rs 通过，rustdoc 与 LLD 可用。
+- T07 空白 Home 只导入公共 Git 对象、Registry 缓存和临时构建工具。使用 Cargo 离线编译 [mise 2026.12.21](https://github.com/dsoyet/mise/commit/06ae35f6bab6d2992cc55ce8121f9fc75afcd597)，未优化 release 用时 3 分 12 秒。Cargo 安装记录和可执行版本通过。上游有未使用方法及 proc-macro-error2 2.0.1 未来兼容性警告。
+- T08 复用已有 LLVM 缓存中的 Clang 24.0.0git c3223914 和资源头，使用 mise link 和 mise exec 离线编译执行 Wayland C 程序。未下载整套 LLVM，未替换原有 uv 依赖。测试命令见下方。
+- T09–T10 WHPX 通过合成 M19 Home 的写时复制快照启动。检查 Niri、Terminal、Nu、Pinyin、Panel、Files、Terminal 的 Wayland/Vulkan 映射和截图，Player 仅核对动态加载。用户服务 PATH、Nu 调用 GCC 及 Codex 0.137.0 沙箱中的 Cargo、GCC、uv、Deno、mise、Go 通过。未登录或调用模型。
+- T11–T12 同轮 KVM 执行 os save，取出保存后的 UKI，确认 /etc/m20-saved 存在且 /home/share 无子项。首次宿主侧解包缺少 zstd 命令，改用已有 Python 3.14 在同一产物上通过。QEMU 的 264 个用户态 ELF 分为系统 225 和 SDK 39，UX 的 267 个分为 228 和 39。无缺失依赖或失败的系统单元。
+
+两种 Profile 的 native-sdk.cpio.zst 均为 83744156 字节，SHA-256 为 `0a186dda6399e55a93567e8e8350cf38d3315fb2032c034a016b6c779d628cf5`。使用已有 Clang 时将 bin/clang 和 lib/clang/24/include 按原结构放到 ~/.local/share/clang。以下为 sh 命令，测试源文件见 [test.sh](external/m20/test.sh)。
+
+~~~sh
+sdk=$HOME/.local/share/buildroot/sdk/$(cat /usr/lib/native-sdk.sha256)
+mise link clang@24.0.0-c3223914 "$HOME/.local/share/clang"
+mise exec clang@24.0.0-c3223914 -- clang --sysroot="$sdk" \
+    --gcc-install-dir="$(dirname "$(gcc -print-libgcc-file-name)")" probe.c -lwayland-client -o clang-test
+./clang-test
+~~~
+
+## M19（历史记录）
 
 ### 启动和安装
 

@@ -27,7 +27,7 @@ def main():
     remote.ssh(host(f"cd {work}; tar xf -"), input=m10.archive(files))
     m19.worker(f"cd {work[4:]}; python3 bootstrap.py ../../../m19-a/mise/wheels inputs/bootstrap", stage="m20")
     remote.ssh(host(f"cd {work}; exec bash kvm.sh M20"))
-    m19.worker(f"cd {work[4:]}; python3 -B audit.py saved saved.efi", stage="m20")
+    m19.worker(f"cd {work[4:]}; ../../../m51/host/bin/python3 -B audit.py saved saved.efi", stage="m20")
 
 
 if __name__ == "__main__":
