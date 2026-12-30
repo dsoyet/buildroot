@@ -6,7 +6,7 @@ UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动�
 
 以 [m23](https://github.com/dsoyet/buildroot/releases/tag/m23) 的 Git 提交、公开 UKI 和两份独立 SDK 为恢复入口。范围是构建输出和 Linux Home 全失，仍有可信管理员、网络与设备初始化信息。公开镜像没有本机磁盘标识、无线配置、SSH 身份或用户数据。重建不会恢复个人文件或登录状态。
 
-### 路径 A　空白构建机
+### 路径 A 空白构建机
 
 使用全新 x86_64 Linux 工作区，目录名为 `/work`，仓库目录名为 `repo`。本次使用 Debian 13 amd64 基础用户空间，UID/GID 1000，独立 /tmp 和 /dev。除以下安装依赖和创建工作目录外，均以普通用户运行。不要挂载旧输出、编译缓存或用户目录。宿主需支持符号链接、大小写敏感文件名和可执行文件。用 Debian 官方仓库或已校验的镜像安装依赖，固件 NAR 的解包需要 nix-store。可在有 Nix 的宿主上只暴露本次工作区并执行固件步骤。
 
@@ -44,7 +44,7 @@ done
 
 在现有 7945HX 上工作区位于隔离根 `/var/lib/machines/br-m23/work`，由 systemd 的 RootDirectory 映射为 `/work`。在控制机使用 SSH、Task、uv 和 Python 3.14+，以同一提交运行 `task m23:export`，只取通用镜像、清单与对应源码至 dist/m23/public。用 `task m23:release` 在 dist/m23/release 准备并扫描资产，默认从候选版取得 SDK，不执行上传。发布新版本需独立 Tag，禁止覆盖已发布文件。正式版的 SDK 对应源码按清单关联到 [m23-rc1](https://github.com/dsoyet/buildroot/releases/tag/m23-rc1) 的分卷，需一同保留。
 
-### 路径 B　Zenbook 空白 Home
+### 路径 B Zenbook 空白 Home
 
 1. 在可信控制机核对下方记录的校验清单摘要。运行 `task m23:verify -- --sums-sha256 <SHA256SUMS的摘要>`，核对正式 Release 全部附件、关联源码分卷和合并摘要。单独使用镜像时也应先核对可信清单，再检查 `buildroot-ux.efi`、`gcc-15.3.0-m21.tar.gz` 和 `manifest.toml`。通过已验证主机密钥的 SSH 把公开镜像送到设备 RAM。
 2. 在设备上保留可信的管理入口、SSH 主机密钥、管理员公钥、无线配置、机器 ID 和磁盘标识。首次从已初始化的 M22 进入 M23 时，管理员在运行中的设备执行 [provision.sh](external/m23/provision.sh)，它在 RAM 中从本机核对并生成 `/etc/ux-fstab` 和 `/etc/ux-serial`。公开镜像的 fstab 引用前者。用 `/usr/libexec/m19 check-current` 检查只读挂载的活动镜像，用同一工具的 `merge 当前镜像 公开镜像 临时镜像` 在设备 RAM 中预检合并，再卸载 ESP。私有镜像只能留在设备内。
@@ -68,6 +68,38 @@ sh external/m23/home.sh
 在控制机执行 `uv run --no-project python external/m23/gateway.py --install` 安装 7945HX 的受限入口。然后运行 `uv run --no-project python external/m23/enroll.py --known-hosts <已核验的设备主机密钥文件>`。已登记设备只替换唯一匹配的受限公钥。全新构建机尚无该记录时追加 `--first-registration`。新私钥只在设备 Home 生成。share 在干净的项目根依次用 `os status`、`os build`、`os status` 和 `os export` 核验远程构建与导出。受限服务离线使用路径 A 的本次产物，只有作业目录可写。
 
 管理员执行 `systemctl start niri`。share 在仓库内运行 `sh external/m23/home-test.sh`，检查应用、语言、Codex 未登录入口和沙箱。合并一次正常重启，再执行 `sh external/m23/home-test.sh reboot`，并核对 `systemctl --failed`、启动记录与 Home 持久性。
+
+### M23 验收记录
+
+2026-12-30，基线 main `ef9cc7c`，候选 [m23-rc1](https://github.com/dsoyet/buildroot/releases/tag/m23-rc1) 为 `8d75ff6`，正式 [m23](https://github.com/dsoyet/buildroot/releases/tag/m23) 为 `696941224e3c13306db90ac5b45ec08c31b56b16`。候选 SHA256SUMS 摘要为 `b8491994beff8a5a4ccdf814fe3322f930e764fd70aee3a38e51e4bed5879e7f`，正式版为 `29e510a2cb214592cba8df1622eb37e2deb4768f5a664f072bf515634911c1d0`。这些值用于完整性校验，未另作数字签名。
+
+| 指标 | M22 | M23 实测 |
+| --- | ---: | ---: |
+| UX 公开 UKI | 72.45 MiB | 72.47 MiB（75,991,040 字节） |
+| QEMU 公开 UKI | 57.33 MiB | 57.39 MiB（60,181,504 字节） |
+| 用户 GCC SDK | 72.05 MiB | 72.05 MiB（75,547,038 字节） |
+| External SDK | 107.46 MiB | 107.46 MiB（112,674,964 字节） |
+| 建立隔离根至最终 UKI | 未完整验收 | 约 42 分 31 秒 |
+| 其中下载 External SDK 至最终 UKI | — | 26 分 49 秒 |
+| 全新安装 | — | 45 分 49 秒至桌面，47 分 12 秒含重启验收 |
+| Cargo | 12 包、13 程序 | 12 包、13 程序 |
+| 恢复依赖的历史输出目录 | 未完全排除 | 0 |
+
+**T01–T02**　正式版 15 个附件及关联的候选版 16 个 SDK 源码卷经 GitHub 匿名独立下载，逐项核对 SHA-256，两组源码卷合并摘要也匹配。两份 SDK 直接复用已验收归档，未重压。逐项解包检查 SDK、通用 UKI 的 initramfs 和发布资料。UX 和 QEMU 分别包含 2,078 和 1,894 项，ELF 依赖审计分别为 221 和 218 项。两种镜像均通过用户 SDK 的 64 条运行库路径校验。
+
+**T03–T05**　7945HX 上建立独立 Debian 13.8 根，仅用通用宿主软件、已校验的公开源码镜像和固定输入。10:48:19 UTC 建立隔离根，10:52 从 GitHub 克隆，后续推送并校验的提交经 Git bundle 快进。11:04:01 从公开候选版下载 External SDK，11:07:54 整档校验通过。Buildroot 和 Linux 的初始编译提交为 `12e72de`。UX 音频补齐仓库内头文件路径，修复暂存树硬链接后重新展开本轮 rootfs.tar，于 11:30:50 完成正式版封装。计时包括期间的候选发布等待和修复。Buildroot 主脚本 1,018 秒，两套 Linux 6.18.7 内核并行编译，QEMU 172 秒、UX 207 秒。104 个下载输入通过 SHA-256，实际清单和宿主软件版本见 build-info.tar.gz。没有重编 GCC、Binutils、glibc、Rust 或 LLVM 工具链。
+
+两种 Profile 的目标组件版本、四库 ABI 摘要、特权文件和固件与 M22 一致。实际配置差异包括编译器文件名、GCC 插件及未启用内核 Rust 时的工具探测。UX 只收录本轮 77 个模块，去掉与既定 HW_RANDOM=n 及 X86_PKG_TEMP_THERMAL=y 不符的 6 个残留模块。BusyBox 增加 unzip 和 sha256sum，移除旧 root 的 Nu 配置和已不在系统内的 Pinyin 数据许可文件，保留 Noto 许可。QEMU 去掉 Intel 专用 drirc。UX 的 fstab 和磁盘身份由本机提供。提交标识、构建时间和上述内容变化会改变 UKI 哈希。未验证字节级可重现性。Debian QEMU 10.0.13 和 OVMF 2025.02-8+deb13u1 在无网络 KVM 中从临时虚拟 ESP 引导，6.6 秒进入维护 shell，核对版本、公开身份、SSH、空白 Home 和失败单元通过。
+
+**T06–T08**　仅本次授权无备份重建 UX5406SA 的 p5。检查机型、型号、序列号、238,871,904,256 字节容量、旧 ext4 UUID、PARTUUID、当前挂载、供电与启动状态。在 RAM 核对管理配置、镜像摘要和合并结果，正常停止 Home 使用者、卸载，复核各进程挂载和块设备占用后只格式化一次。新 UUID 与旧值不同，PARTUUID 未变。设备内 os update 使用独立下载的正式 UX 镜像，ESP 上 M22 回滚文件与安装前的活动镜像逐字节摘要相同。未写 NVRAM，未改分区表、Windows 或其他分区。两次开机后均比对了 6 个分区的起点、长度与标识，以及 BootOrder、BootCurrent、所有 7 个 EFI 启动项和 Secure Boot 状态，均与安装前一致。
+
+真机安装计时从首次正式复核开始，包含设备内合并预检、格式化、安装启动、源码及 SDK 获取和应用恢复。首次启动核实 share 1000:1000、0700、nosuid,nodev，Cargo、SSH 和源码目录为空，无工具链或构建缓存。新 Home 直接从 GitHub 克隆 m23 并从正式 Release 下载用户 SDK。公开下载缓存仅含上游源码与锁定的构建输入，用 `CARGO_NET_OFFLINE=true` 读取本次准备的 Git/Cargo 下载缓存。Rustup 1.29.4 安装官方 Rust 1.100.0，先用临时 GCC 15.3.0 编译 mise 2026.12.21，再由 mise 管理 GCC 和 Rust。全部应用均在真机新 Home 中从固定 Git 提交执行 Cargo 安装。核对 12 个包对应的 13 个程序为 mise、pinyin、terminal、player、files、panel、nu、niri、bwrap、codex、uv、uvx、deno。uv 0.14.0 安装 CPython 3.12.16，mise 安装 Go 1.27.5，下载归档通过固定摘要校验。
+
+**T09–T12**　C、C++、Rust、Python、Deno 2.9.10 和 Go 最小程序通过。Niri 26.4.0、Terminal 和 Nushell 0.108.0 运行正常，交互式 Nu 可直接调用开发工具。Codex CLI 0.137.0 在临时空配置下显示登录菜单，沙箱内可执行 Cargo 和 Rust 程序，向项目之外写入被拒绝。未登录或调用模型。新建受限 SSH 身份后，从 Zenbook 实测 os status、os build、os export，导出镜像通过校验且未用于更新。安装后合并一次持久化重启，开机 ID 已变化，桌面自动恢复，24 项安装记录、配置、应用和工具链摘要一致，远程入口可用，系统为 running，失败单元为零。T01–T12 全部通过。
+
+同一提交的远程 UX 再封装与正式版字节数相同，SHA-256 不同。对照 PE 段，差异只在 .cmdline 身份和 .initrd。initramfs 路径和权限相同，77 项修改时间不同。除基线索引外，只有 os 与 m19 两个 ELF 的数据不同。去除编译时嵌入的随机临时源码目录名后两者均一致。
+
+**恢复限制**　需保留正式与候选 Release、可信的校验摘要、设备级初始化信息及管理通道。还需能从公开上游或匹配摘要的镜像取得 Debian 软件包、Buildroot 下载源、Nix 二进制缓存中的固件和 EFI stub、Intel 微码、字体、Rust 官方组件、个人 GitHub Fork 及 Cargo.lock 对应的 Git/crates.io 依赖、PyPI 构建依赖、rusty_v8、CPython 和 Go 发行物。具体版本、URL、ABI 和摘要见 manifest.toml、build-info.tar.gz 及仓库锁定清单。上游撤档且无校验匹配的镜像时，恢复会中断。本轮使用了公开下载缓存，未测试断网重建、丢失 ESP 后的裸机引导或完整历史回归。硬件基准和长期稳定性不在本轮范围内。
 
 ## M22.2 构建机与系统（历史记录）
 

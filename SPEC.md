@@ -570,11 +570,15 @@ dist/m21/ux/ 提供 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.jso
 
 ### 17.2 路径 A 空白构建机
 
+标准入口见 [README 的路径 A](README.md#路径-a-空白构建机)。在隔离工作区的 repo 中检出 m23，运行 `task m23:restore-build`，由 inputs、build、kernel、build-drivers、services 和 package 脚本分别完成固定输入准备、系统及两套内核构建、驱动和服务集成、UKI 封装与审计。运行 `task m23:test` 验证本次 QEMU 产物。发布端用 `task m23:export` 和 `task m23:release` 准备公开资产，发布后用 `task m23:verify` 对照可信摘要独立下载验收。
+
 在 7945HX 创建隔离的空白 Linux 构建环境，不重装宿主。记录宿主软件来源及版本，从 GitHub 克隆固定提交，下载 Release External SDK 并按固定 SHA-256 校验，初始化 Buildroot 2026.11 External。只用仓库、固定 Release、锁定的公开源码和有来源、可合法获取且锁定的固件及必要外部输入。可用公开源码镜像。用普通用户重建 Linux 6.18.7、Mesa、systemd 和必要基础系统，生成 QEMU 与 UX5406SA 的 UKI，允许共享本次新构建的公共组件。构建不能访问旧输出、解压 SDK、对象及链接缓存、根树、历史镜像或未提交脚本。不得以成品 UKI 代替构建。保持 GCC 15.3.0、Binutils 2.46.1、glibc 2.44、headers 6.18.7 和 Rust 1.100.0。不得源码构建 GCC、Binutils、Rust、LLVM 工具链或重建 glibc。
 
 记录构建环境、提交、SDK 和源码摘要、内核及 Buildroot 配置、Profile、耗时、文件与依赖。与 M22 比较功能、版本、ABI、配置和体积，说明非确定性和实际差异，不要求字节级一致。
 
 ### 17.3 路径 B 空白 Home 与一次性授权
+
+标准入口见 [README 的路径 B](README.md#路径-b-zenbook-空白-home)。首次迁移时在设备内用 `external/m23/provision.sh` 准备身份，使用 `os update` 部署已核验的公开镜像。在空白 Home 中以 share 身份从 GitHub 检出 m23，执行 `sh external/m23/home.sh`。通过 gateway 和 enroll 脚本登记受限构建身份。启动桌面后运行 `sh external/m23/home-test.sh`，合并重启后带 reboot 参数复核持久性。这些入口均不包含格式化。
 
 本次 M23 已明确授权无人值守执行，不备份现有 Home，永久删除其全部应用、源码、配置、认证凭据和个人数据。仅此一次覆盖第 14.4 节有关格式化及重启的限制，无需再次确认，不沿用 M19 授权，不延续至其他分区、设备或里程碑。普通构建任务不得触发格式化。
 
