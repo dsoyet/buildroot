@@ -373,3 +373,35 @@ tasks:
   m22:test:
     cmds:
       - uv run --no-project --with pyfatfs --with "setuptools<81" python m22vm.py {{default "user" .MODE}}
+
+  # The historical m23:build task above belongs to M2.3. These tasks never
+  # open physical disks or change firmware, boot entries or user data.
+  m23:restore-build:
+    dir: ..
+    cmds:
+      - test -d repo/.git && test ! -e out && test ! -e linux-ux && test ! -e linux-qemu
+      - bash repo/external/m23/inputs.sh firmware
+      - bash repo/external/m23/inputs.sh rust
+      - bash repo/external/m23/build.sh
+      - bash repo/external/m23/kernel.sh qemu
+      - bash repo/external/m23/kernel.sh ux
+      - bash repo/external/m23/build-drivers.sh
+      - bash repo/external/m23/services.sh
+      - task: m23:package
+  m23:package:
+    dir: ..
+    cmds:
+      - bash repo/external/m23/package.sh qemu "$(git -C repo rev-parse HEAD)"
+      - bash repo/external/m23/package.sh ux "$(git -C repo rev-parse HEAD)"
+  m23:export:
+    cmds:
+      - uv run --no-project python m23-recovery.py export
+  m23:test:
+    cmds:
+      - uv run --no-project --with pyfatfs --with "setuptools<81" python m23-recovery.py test
+  m23:release:
+    cmds:
+      - uv run --no-project python external/m23/release.py m23 {{.CLI_ARGS}}
+  m23:verify:
+    cmds:
+      - uv run --no-project python external/m23/release.py m23 --verify {{.CLI_ARGS}}

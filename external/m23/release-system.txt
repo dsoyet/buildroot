@@ -1,0 +1,37 @@
+M23 system sources and licenses
+
+Verify SHA256SUMS before unpacking. See manifest.toml for the build commit,
+public images, SDKs and source archives. For a split archive, concatenate
+its numbered parts in ascending order and check the combined SHA-256 in
+manifest.toml. For example, run this in a clean directory with all parts.
+
+    cat system-sources.tar.[0-9][0-9][0-9] > system-sources.tar
+    sha256sum system-sources.tar
+
+The complete source set consists of sdk-sources.tar, system-sources.tar
+and the dsoyet/buildroot source checkout at the commit in manifest.toml.
+The SDK archive includes Buildroot, Linux, systemd, Mesa and other shared
+sources. See release-sdk.tsv for their hashes and license locations. The
+system archive contains additional Buildroot target source archives and
+patches, zstd, driver sources and Rust crate archives. manifest.csv and
+licenses/ are from Buildroot legal-info and the additional driver recipes.
+Archive contents and license notices remain subject to the individual
+upstream terms. See licenses/firmware-licenses.txt or the separate asset
+for firmware conditions, including the Cirrus Logic agreement.
+
+The systemd 262.2 EFI stub comes from the NixOS binary cache. The matching
+Nixpkgs recipe and patches are in systemd-stub/. Its upstream source is in
+sdk-sources.tar. Refer to release-extra.tsv and inputs.sha256 for the
+corresponding pinned sources and hashes. The project adjusts the seed
+location as part of the UKI packaging step.
+
+The integration sources, kernel adjustment, version locks and packaging
+scripts are in the Git checkout. The effective kernel configs, Buildroot
+config, BusyBox config, host package list, package graph, source URLs and
+hashes, file inventories and dependency audits are in build-info.tar.gz.
+sources.tsv uses SHA-256, relative download path and upstream URL. Rust
+crate versions and checksums are in crates/Cargo.lock. For each registry
+crate, obtain NAME-VERSION.crate from https://static.crates.io/crates/NAME/.
+Official Rust notices are under rust/. Personal applications are built
+separately in Home using the pinned Git revisions and lockfiles. User data,
+authentication and private device images are excluded.

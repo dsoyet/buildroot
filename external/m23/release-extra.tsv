@@ -1,0 +1,15 @@
+path	sha256	source
+microcode	03efb1491c7e899feb2665fa299363e64035e5444c1b8bc1f6ebed30de964e12	https://raw.githubusercontent.com/intel/Intel-Linux-Processor-Microcode-Data-Files/4b73c1f1ec867af894826718ce90d641924a4267/license
+sof-intel	80169325f69cf8288ff225b590ca4bf2e8e2a15759076616fae0bfe2610427c9	https://raw.githubusercontent.com/thesofproject/sof-bin/v2025.12.2/LICENCE.Intel
+LICENSE.i915	8542aeabf2761935122d693561e16766ce1bcc2b0d003204f9040b7d6d929f2e	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20261124/LICENSES/LICENSE.i915
+LICENSE.xe	26b3c946f1f378ff25bb3bb7c365d108a2bc0bf08619e5e08bc0e4f9aaa6ee1e	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20261124/LICENSES/LICENSE.xe
+LICENSE.cirrus	ff6e5ab98d3e3c50d9e750580059bc23a0663a5613659828d0536db44c38f4e0	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20261124/LICENSES/LICENSE.cirrus
+LICENCE.iwlwifi_firmware	16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20261124/LICENSES/LICENCE.iwlwifi_firmware
+regdb.tar.xz	b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d	https://www.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz
+nixpkgs-COPYING	c9cf0650a6820b589f96a92060e0eb937102b808f48cd5e3f35dcba449ea0a41	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/COPYING
+default.nix	edde35a704d080e1e67c0084aff0b057589222fc6302cc2c4d37af84322c5d4f	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/default.nix
+0001-Don-t-try-to-unmount-nix-or-nix-store.patch	0cc965e783e1c8ce41258f27d20c38ada76002809c91dd5802dc78ea852670dc	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/0001-Don-t-try-to-unmount-nix-or-nix-store.patch
+0002-Change-usr-share-zoneinfo-to-etc-zoneinfo.patch	c9f2b412a2282e2112441f0c344b24e9f126825fbdcbe887707bd2915fd92723	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/0002-Change-usr-share-zoneinfo-to-etc-zoneinfo.patch
+0003-add-rootprefix-to-lookup-dir-paths.patch	43a19b7238338824bc9192104b5b129301adf3c4ed73e15a42b7b9d0802bd212	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/0003-add-rootprefix-to-lookup-dir-paths.patch
+0004-path-util.h-add-placeholder-for-DEFAULT_PATH_NORMAL.patch	9f52b4cc00877bdda47a7dcda2715fa0fe771598052e407745a5b89a5ce17c62	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/0004-path-util.h-add-placeholder-for-DEFAULT_PATH_NORMAL.patch
+0005-core-don-t-taint-on-unmerged-usr.patch	d4327beaf9fc90b69d55e959500463dcbb866f00ba35aa0dc69ed3145ad95332	https://raw.githubusercontent.com/NixOS/nixpkgs/78fb3452a814698039a509beb013a682a82c3a01/pkgs/os-specific/linux/systemd/0005-core-don-t-taint-on-unmerged-usr.patch
