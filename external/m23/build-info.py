@@ -35,10 +35,17 @@ for folder, url in [
 ]:
     name = url.rsplit("/", 1)[1]
     key = f"extras/{name}"
-    (downloads / "extras").mkdir(exist_ok=True)
     if not (downloads / key).exists():
         shutil.copyfile(Path(folder, name), downloads / key)
     shutil.copyfile(downloads / key, extra / name)
+    directory = Path(folder, name.split(".tar.")[0])
+    licenses = extra.parent / "licenses" / directory.name
+    licenses.mkdir(exist_ok=True)
+    for text in ("LICENSE.md", "COPYING", "README"):
+        if (directory / text).is_file():
+            shutil.copyfile(directory / text, licenses / text)
+    if not any(licenses.iterdir()):
+        raise ValueError(f"Missing license for {name}")
     sources[key] = url
 for line in Path("repo/external/m10/graphics.sha256").read_text().splitlines():
     _, path = line.split()

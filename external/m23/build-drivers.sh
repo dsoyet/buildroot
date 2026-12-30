@@ -9,7 +9,6 @@ flock -n 9
 exec > >(tee -a "$out/build.log") 2>&1
 git -C repo rev-parse HEAD
 git -C repo diff --exit-code HEAD -- external
-export PATH="$out/host/bin:$PATH"
 test -x "$out/host/bin/x86_64-linux-gcc"
 test -f "$out/host/lib/libzstd.a"
 mkdir -p m8 m10/{network,graphics} m11 dl/{extras,debian}
@@ -27,7 +26,7 @@ for file in dl/extras/*.tar.*; do
 done
 
 bash "$ext/m8/build.sh" "$out"
-x86_64-linux-gcc -Wall -Wextra -Werror -Os -s -Im8/sdk/usr/include -Lm8/sdk/usr/lib \
+"$out/host/bin/x86_64-linux-gcc" -Wall -Wextra -Werror -Os -s -Im8/sdk/usr/include -Lm8/sdk/usr/lib \
     "$ext/m10/audio.c" -lasound -lm -o m10/audio
 bash "$ext/m10/network.sh" "$out" "$ext/m15/wpa.config"
 install -Dm755 "$out/build/openssh-10.6p2/ssh-keygen" m10/network/root/usr/bin/
@@ -42,8 +41,20 @@ wait "$media" || { status=1; tail -n 20 "$out/media.log"; }
 wait "$graphics" || { status=1; tail -n 20 "$out/graphics.log"; }
 test "$status" = 0
 
+# The final archive has the generated user tables and systemd presets.
+# Buildroot's intermediate target/ tree has neither.
+target=$(mktemp -d "$PWD/.runtime.XXXXXX")
+trap 'rm -rf "$target"' EXIT
+tar -C "$target" --no-same-owner -xpf "$out/images/rootfs.tar"
+grep -q '^dbus:x:101:' "$target/etc/group"
+grep -q '^systemd-journal:x:104:' "$target/etc/group"
+grep -q '^sshd:x:101:102:' "$target/etc/passwd"
+grep -q '^systemd-network:x:102:105:' "$target/etc/passwd"
+grep -q '^desktop:x:1000:1000:' "$target/etc/passwd"
+test -L "$target/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
+test -L "$target/etc/systemd/system/sysinit.target.wants/systemd-resolved.service"
+
 # Keep the M22 maintenance environment, including PAM and native Wayland data.
-target=$out/target
 bash "$ext/session/install.sh" "$target" runtime-only
 bash "$ext/m4/install.sh" "$target" runtime-only
 (
@@ -57,6 +68,8 @@ bash "$ext/m4/install.sh" "$target" runtime-only
     if test -d etc/X11; then rmdir etc/X11/xinit/xinitrc.d etc/X11/xinit etc/X11; fi
     rm -rf usr/share/vulkan/registry
 )
+test ! -L runtime
+rsync -a --delete "$target/" runtime/
 make -C "$out" legal-info
 /usr/bin/python3 "$ext/m23/build-info.py"
 echo "Drivers and manifests complete after $SECONDS s"

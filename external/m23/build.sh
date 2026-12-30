@@ -19,7 +19,8 @@ git -C repo diff --exit-code HEAD -- external
 fetch() {
     local url=$1 path=$2 hash=$3
     if ! test -f "$path"; then
-        curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$path.partial"
+        curl -fLsS --retry 4 --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
+            --proto '=https' --proto-redir '=https' "$url" -o "$path.partial"
         echo "$hash  $path.partial" | sha256sum -c -
         mv "$path.partial" "$path"
     fi
@@ -64,8 +65,9 @@ if ! test -f "$out/bb.config"; then
     rm -rf "$tmp"
 fi
 make -C "$out" all
-make -C "$out" host-zstd
 cp "$out/.config" "$out/images/build.config"
 cp "$out/build/busybox-1.38.0/.config" "$out/images/busybox.config"
-for opt in PAM UNZIP SHA256SUM; do grep -Fx "CONFIG_$opt=y" "$out/images/busybox.config"; done
+for opt in PAM UNZIP FEATURE_UNZIP_CDF SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK; do
+    grep -Fx "CONFIG_$opt=y" "$out/images/busybox.config"
+done
 echo "Buildroot complete after $SECONDS s"
