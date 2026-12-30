@@ -1,14 +1,38 @@
 """Bootstrap an empty ext4 Home on the M19 KVM host. Never attach an existing user disk."""
 import argparse
+import hashlib
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+import tomllib
 
 import m10
 import m18vm
 import m19
 from m19kvm import host
 import remote
+
+
+def rust_cache():
+    """Optional local copy of just the official minimal x86_64 release."""
+    base = Path("dist/m21/downloads")
+    if not base.exists():
+        return {}
+    manifest = "dist/channel-rust-1.100.0.toml"
+    files = {name: base / name for name in (manifest, manifest + ".sha256", "rustup-init")}
+    if hashlib.sha256(files["rustup-init"].read_bytes()).hexdigest() != "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13":
+        raise ValueError("Unexpected rustup-init")
+    data = files[manifest].read_bytes()
+    if hashlib.sha256(data).hexdigest() != "3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258":
+        raise ValueError("Unexpected Rust manifest")
+    packages = tomllib.loads(data.decode())["pkg"]
+    for name in ("cargo", "rustc", "rust-std"):
+        item = packages[name]["target"]["x86_64-unknown-linux-gnu"]
+        path = item["xz_url"].removeprefix("https://static.rust-lang.org/")
+        files[path] = base / path
+        if hashlib.sha256(files[path].read_bytes()).hexdigest() != item["xz_hash"]:
+            raise ValueError(f"Invalid cached {name}")
+    return files
 
 
 def main():
@@ -25,6 +49,8 @@ def main():
                  "inputs/bootstrap.sh": src / "bootstrap.sh", "bootstrap.py": src / "bootstrap.py",
                  "audit.py": src / "audit.py"}
     if stage == "m21":
+        for name, path in rust_cache().items():
+            files["inputs/rust/" + name] = path.read_bytes()
         files["inputs/test.sh"] = Path("external/m21/test.sh")
         files["inputs/external/m20/bootstrap.sh"] = files.pop("inputs/bootstrap.sh")
         for path in Path("external/m21").glob("*.sh"):

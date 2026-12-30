@@ -20,10 +20,12 @@ test "$(cat /usr/lib/m19-profile)" = qemu
 os version
 """
 
-MAINTENANCE = r"""
+MAINTENANCE_BASE = r"""
 if grep -q ' /home/share ' /proc/self/mountinfo || systemctl is-active --quiet niri; then exit 1; fi
 test "$(find /home/share)" = /home/share
 systemctl is-active sshd
+"""
+MAINTENANCE = MAINTENANCE_BASE + r"""
 systemd-run --quiet --wait --pipe --uid=share /usr/bin/desktop-shell -c '
     test "$SHELL" = /bin/sh && test "$PATH" = /usr/bin && cargo --version && rustc --version'
 """

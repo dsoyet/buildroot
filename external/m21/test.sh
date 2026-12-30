@@ -16,8 +16,10 @@ set -a
 . /etc/share.env
 set +a
 cd "$HOME"
-for tool in rustc cargo rustup mise gcc; do
-    if command -v "$tool"; then exit 1; fi
+for dir in $(echo "$PATH" | tr : ' '); do
+    for tool in rustc cargo rustup mise gcc; do
+        test ! -e "$dir/$tool"
+    done
 done
 test ! -e .rustup
 test ! -e .local/share/buildroot
@@ -32,6 +34,9 @@ export CARGO_NET_OFFLINE=true CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RE
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
 export CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_TERM_COLOR=never
 cd /run/cache
+if test -f rust/rustup-init; then
+    export RUSTUP_INIT_CACHE=/run/cache/rust/rustup-init RUSTUP_DIST_SERVER=file:///run/cache/rust
+fi
 sh external/m21/bootstrap.sh "$HOME/.cache/bootstrap"
 cd "$HOME/src"
 cargo install --list | grep '^mise v2026.12.21 .*dsoyet/mise.*#06ae35f6'

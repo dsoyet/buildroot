@@ -1,8 +1,55 @@
 # buildroot
 
-M20 由 UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Rust/Cargo 和系统维护。GCC 原生 SDK、用户应用、源码、缓存和个人状态随 ext4 上的 `/home/share` 持久化。设计见 [SPEC.md 第 14 节](SPEC.md)。
+M21 由 UEFI 直启 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、运行库、Git、CA、SDK 初始化和系统维护。原生 GCC SDK、官方 Rust、用户应用、源码、缓存和个人状态随 ext4 上的 `/home/share` 持久化。无盘仍可使用 sh、SSH 和 os，未初始化时没有编译工具链。设计见 [SPEC.md 第 15 节](SPEC.md)。
 
-## M20
+## M21
+
+### 从 M20 迁移
+
+先在控制端核验对应 Profile 的 SHA256SUMS、构建提交及设备。保留原 SDK 目录。使用已有 SDK 和 mise，在项目根目录以 **share** 执行以下命令。此路径不运行整套安装清单。
+
+~~~sh
+cargo install --list
+sh external/m21/bootstrap.sh
+mise ls
+rustup show active-toolchain
+rustc --print sysroot
+cargo install --list
+~~~
+
+比较安装记录，核对 GCC 与应用。管理员使用 `os update FILE REV SHA256` 在本机合并设备状态，参数分别为已验证的公开 UKI、完整提交号和镜像摘要。保留 ESP 的 `EFI/Linux/buildroot-previous.efi`。仅在核验成功后重启一次。M20 的 sdk-init 只接受原 SDK，切换后由 **share** 执行 `sdk-init /path/to/native-sdk.cpio.zst` 安装 M21 归档。系统按归档摘要选择 SDK，旧目录供回滚。私有镜像含设备身份，禁止上传。
+
+### 空白 Home
+
+基础系统挂载并准备 Home。按下方 M20 的 [bootstrap.py](external/m20/bootstrap.py) 步骤从两个已校验 wheel 提取临时 CMake 4.5.2、Ninja 1.13.2，将目录复制到 ~/.cache/bootstrap。以 **share** 在项目根目录用 sh 执行。
+
+~~~sh
+sdk-init /path/to/native-sdk.cpio.zst
+sh external/m21/bootstrap.sh "$HOME/.cache/bootstrap"
+~~~
+
+[自举脚本](external/m21/rustup.sh) 通过 HTTPS 下载官方 [rustup-init 1.29.4](https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init.sha256)，用现有 Git 校验固定的 SHA-256 blob 摘要。Rustup 使用 minimal 安装 [Rust 1.100.0](https://static.rust-lang.org/dist/channel-rust-1.100.0.toml) 的 x86_64-unknown-linux-gnu 工具链。Cargo 从 [dsoyet/mise](https://github.com/dsoyet/mise/commit/06ae35f6bab6d2992cc55ce8121f9fc75afcd597) 按锁文件构建 mise。随后执行 `mise use -g rust@1.100.0`。已有 mise 时跳过源码安装。按需使用 [应用清单](external/m19/install.sh) 中的单项命令。全新系统需要安装全部应用时，第二条命令可换成 `sh external/m19/install.sh "$HOME/.cache/bootstrap"`，它会先自举。
+
+Rustup 维护 ~/.rustup，Cargo 继续使用 ~/.cargo/{bin,registry,git}。[mise](https://mise.jdx.dev/lang/rust.html) 负责版本选择和升级。项目用 mise.toml 声明版本，`mise exec -- rustup show active-toolchain` 核对实际选择。用 `mise upgrade rust` 在声明范围内更新，固定版本要先调整声明。保留默认 ~/.local/share/mise、~/.local/share/uv、~/.cache/deno、~/src。更新工具和应用无需重建 UKI、SDK 或执行 os save。
+
+### 构建与维护
+
+CS64 和 7945HX 复用 M20 的构建环境、dist/m20/{qemu,ux} 及远端 m20/m19/images/native-sdk.cpio.zst。先完成 QEMU 打包和验收，再切换到 UX。每次 KVM 验收都创建新的测试盘，WHPX 使用已有合成盘 dist/m19/qemu/data.raw 的临时快照。
+
+~~~sh
+task m21:build
+task m21:package
+task m21:kvm
+task m21:test
+task m21:build PROFILE=ux
+task m21:package PROFILE=ux
+~~~
+
+KVM 默认联网下载 Rust。复用下载时，在 dist/m21/downloads/ 放置已固定的 rustup-init、dist/channel-rust-1.100.0.toml 及其 .sha256，以及 dist/2026-11-12/ 下清单对应的 cargo、rustc 和 rust-std 三个 tar.xz。来宾将只读缓存作为 Rustup 的下载源，仍由 Rustup 安装。
+
+每种 Profile 交付 dist/m21/{qemu,ux}/ 下的 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.json、files.txt。已登记节点通过 `uv run --no-project python external/m19/os-gateway.py --install` 更新受限命令。沿用 os build、status、logs、cancel、resume、export。远程作业的匹配 SDK 位于 os19/m19/images/。os save 排除整个 Home，os update 和 os rollback 仅切换系统。
+
+## M20（历史记录）
 
 ### 从 M19 迁移
 

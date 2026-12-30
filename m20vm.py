@@ -18,7 +18,7 @@ IDLE = "sleep 5\n" + SERVICES + r"""
 echo IDLE
 grep -E '^Mem(Total|Available):' /proc/meminfo
 """
-TOOLS = r"""
+SDK = r"""
 systemctl is-active user@1000.service
 desktop /usr/bin/systemctl --user show-environment | grep -F '/buildroot/sdk/@DIGEST@/usr/bin:'
 # The raw virtio disk is sector padded. Minimal BusyBox builds lack head -c.
@@ -31,6 +31,8 @@ else
     desktop "$bin/nu" -n -c 'open --raw /tmp/sdk.raw | bytes at 0..<@SIZE@ | save --raw /tmp/native-sdk.cpio.zst'
 fi
 desktop /usr/bin/sdk-init /tmp/native-sdk.cpio.zst
+"""
+TOOLS = r"""
 desktop /usr/bin/desktop-shell -c 'gcc --version'
 desktop /bin/sh -ec '
     set -a
@@ -62,8 +64,13 @@ def maintenance(stage):
     m19vm.esp(OLD if stage == "m19" else OUT, work)
     checks = m19vm.MAINTENANCE
     if stage == "m21":
-        checks = checks.replace("cargo --version && rustc --version",
-                                "! command -v cargo && ! command -v rustc && ! command -v gcc && os version")
+        checks = m19vm.MAINTENANCE_BASE + r"""
+systemd-run --quiet --wait --pipe --uid=share /usr/bin/desktop-shell -ec '
+    test "$SHELL" = /bin/sh
+    test "$PATH" = /usr/bin
+    for tool in cargo rustc rustup gcc; do test ! -e "/usr/bin/$tool"; done
+    os version'
+"""
     elapsed = m19vm.boot(work, False, checks + IDLE)
     log = (work / "maintenance.log").read_text(errors="replace")
     total, available = map(int, re.findall(r"^Mem(?:Total|Available):\s+(\d+)", log, re.M))
@@ -126,8 +133,8 @@ def desktop(stage):
     tools = TOOLS
     if stage == "m21":
         checks = checks.replace("^PATH=/home/share/.cargo", "^PATH=/home/share/.local/share/buildroot/rust-shims:/home/share/.cargo")
-        tools = tools.split("desktop /usr/bin/desktop-shell")[0] + migrate()
-    checks += tools.replace("@SIZE@", str(len(sdk))).replace("@DIGEST@", digest) + SERVICES
+        tools = migrate()
+    checks += (SDK + tools).replace("@SIZE@", str(len(sdk))).replace("@DIGEST@", digest) + SERVICES
     m19vm.boot(work, True, checks, OLD / "data.raw",
                ["-drive", "file=sdk.raw,format=raw,if=virtio,readonly=on"], timeout=600 if stage == "m21" else 120)
     print("WHPX desktop and service checks passed")
