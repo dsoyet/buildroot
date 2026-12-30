@@ -1,8 +1,106 @@
 # buildroot
 
-M18 使用 Buildroot 构建可写的内存根、原生 Rust/C++ 开发环境和自维护工具。UEFI 直接启动单个 UKI。桌面应用由普通用户在 ext4 上管理。设计约束见 [SPEC.md](SPEC.md)，后续工作见 [TODO.md](TODO.md)。
+M19 的 UEFI 直接启动 `EFI/Linux/buildroot.efi`。Buildroot 提供可写 RAM 根、驱动、原生 Rust/Cargo、GCC、开发库和系统维护工具。ext4 直接挂到 `/home/share`，用户应用、工具链、源码、缓存和个人状态随 Home 持久化。设计以 [SPEC.md 第 13 节](SPEC.md) 为准。
 
-## M18
+## M19
+
+### 启动和安装
+
+UX5406SA 以 PARTUUID 定位 p5，QEMU 以测试盘 UUID 定位。挂载使用 nosuid,nodev，根目录为 share:share（1000:1000，0700）。systemd 完成目录初始化后启动用户服务和桌面。空盘可从 tty3 使用 sh，缺盘仍可维护系统。Niri 使用 Home 中的首启配置，自动启动 Terminal、Pinyin、Panel 和 Files Portal。Terminal 使用 Nushell，Mod+Return 打开新终端，Alt+E 打开 Files。
+
+在已联网、Home 已挂载的 M19 中以 **share** 执行。安装清单 [external/m19/install.sh](external/m19/install.sh) 逐条列出 Git 仓库、完整提交、package、bin 和 features，可单独执行其中的命令。每项均由 Cargo 从 Git 源码安装。首次安装后重启进入桌面，或由管理员启动 niri.service。
+
+~~~sh
+cd /home/share/src
+git clone https://github.com/dsoyet/buildroot
+cd buildroot
+sh external/m19/install.sh
+cargo install --list
+~~~
+
+升级时在对应命令中选定新的提交。比如卸载和恢复拼音输入法可运行以下命令。
+
+~~~sh
+cargo uninstall pinyin
+cargo install --locked --git https://github.com/dsoyet/pinyin --rev 55623b78af915d1627e6c4bc1b4d7173527e8328
+~~~
+
+| 入口 | 职责与持久化位置 |
+| --- | --- |
+| Cargo | 管理普通 Rust 应用、Codex CLI 及 bwrap、uv、Deno 和 mise。使用 ~/.cargo 下的 bin、git 和 registry，安装脚本复用 ~/.cache/cargo-target。 |
+| Codex CLI 0.137.0 | 在项目目录运行 `codex`、`codex login --device-auth`、`codex resume` 或 `codex exec "任务"`。认证和会话保存在 ~/.codex。Linux 剪贴板走 Wayland，bwrap 在自己的挂载命名空间适配 initramfs，保留沙箱策略。 |
+| uv | `uv python install 3.12 --default` 安装 CPython，解释器和工具在 ~/.local/share/uv，入口在 ~/.local/bin。项目使用 uv，UKI 不带 Python。 |
+| Deno | 提供 JS、TS、npm 和 JSR 兼容，使用默认用户缓存。Codex、Deno 的 rusty_v8 构建使用上游静态 V8 库。Deno 的 bindgen 从 uv 隔离环境加载 libclang。 |
+| mise | Cargo 负责 mise 升级。仅执行 `mise use -g go@latest`。Go 位于 ~/.local/share/mise/installs，其他语言按需选择。CMake 和 Ninja 由 uv 提供给构建过程。 |
+
+用户 PATH 依次包含 ~/.cargo/bin、~/.local/bin、~/.local/share/mise/shims 和 /usr/bin。[mise 的 Nushell 集成](https://mise.jdx.dev/shell-setup.html) 在 env.nu 生成 mise.nu，由 config.nu 加载。非交互进程使用 [shims](https://mise.jdx.dev/dev-tools/shims.html)。保留软件原生目录发现和 root 维护环境。
+
+### UKI 构建与验收入口
+
+CS64 使用已有 7945HX br-m51 构建环境和 WINQ。串行执行同一 Profile 的构建和打包，默认 qemu。KVM 在独立新文件上创建一次性测试盘，使用只读公共依赖缓存和来宾内的真实 Cargo，保存并重启，再把关机的合成数据盘传回本机。目标目录已有 data.raw 时应先保留它并移至其他测试目录。WHPX 对该盘使用临时快照，检查无盘维护、桌面、Vulkan 窗口和设备码提示。交互调试用 `task m19:run`。QEMU 串口具有管理员权限，只用于隔离测试。
+
+~~~sh
+task m19:build
+task m19:package
+task m19:kvm
+task m19:test
+task m19:build PROFILE=ux
+task m19:package PROFILE=ux
+~~~
+
+公开产物在 dist/m19/{qemu,ux}/，包括 buildroot.efi、SHA256SUMS、files.txt 和 audit.json。复用 M17 已校验系统树、UX 内核、M18 测试内核、Mesa、GCC、Rust 和大部分开发接口，补入 Player 所需 FFmpeg、VA 和 bwrap 所需 libcap 开发文件。Zed、ACP、Chromium、Node.js、预装用户应用和用户盘镜像均不随 UKI 发布。
+
+### 维护与恢复
+
+在注册过的 7945HX 上使用 `uv run --no-project python external/m19/os-gateway.py --install` 扩展已有的受限构建入口。share 需要在 ~/.ssh 中配置好原有 ux-builder 身份和主机校验。项目根的 `os build`、`os status` 和 `os export` 使用公开源码及通用镜像。更新前检查源提交、镜像摘要和设备。普通用户的写入请求沿用 tty2 确认。
+
+`os save` 将系统配置、账号、主机密钥、Wi-Fi、machine-id、电源策略以及空挂载点写入私有 UKI。显式跳过 /home/share，即使未挂载也不会收录其内容。应用、Codex 登录和个人文件不需要 os save。`os update` 和 `os rollback` 只切换同一布局的系统。私有 UKI 和历史版本可能含明文凭据，必须留在受控设备上。
+
+原 M18 私有系统的迁移辅助程序由 external/m19/prepare.sh 生成。m19-provision 在已核验的 M18 真机私有 RAM 目录中校验公共镜像，按白名单导入系统身份并回读验证，不操作分区。检测到旧恢复目录、系统树或旧版应用目录时，UX 拒绝修改分区根目录权限。已有 M19 用户盘只迁移目录并核对属主和安装记录，禁止重复格式化。恢复 M17/M18 需要从独立备份还原旧布局及数据，再匹配旧 UKI。放弃备份会失去未另存的旧数据。历史部署命令不适用于 M19。
+
+### M19 验收记录
+
+2026-12-30，M18.2 基线 860d866。UX 公开镜像 5aa56eb 构建和打包分别耗时 4.5 s、10.0 s，360342528 字节。QEMU 基础镜像使用已更新的 share 布局，构建和打包分别耗时 4.4 s、9.6 s。测试沿用已初始化的同一块 ext4，原地迁移到 /home/share。KVM 的 Cargo 验收使用未优化的 release 构建及公共缓存，未修改正式安装的优化级别。
+
+UEFI 启动、用户身份与权限、卸载重装 Pinyin、Niri → Terminal → Nu、Venus/Vulkan 窗口读回及无盘维护已通过。Codex CLI 源码安装耗时 3 分 17 秒，TUI、Git、Cargo、项目内读写与拒绝越界写入通过。KVM 请求设备码返回 HTTP 403，WHPX 真实设备码提示通过。未登录或调用模型。os save 的合成 UKI 已解包核验，系统标记存在，用户标记及 Home 子项均不存在。
+
+uv 0.14.0 用时 30.81 s。uv 下载并安装 CPython 3.12.16 用时 27.92 s。Deno 2.9.10 用时 1 分 58 秒。mise 2026.12.21 用时 3 分 14 秒，安装官方 Go 1.27.5。Files 和 Panel 用时 17.11 s、13.98 s。来宾直连 GitHub 拉取 Files 曾失败，改为在 CS64 克隆并转交公共 Git 对象。测试使用了预取的源码、依赖、原生 V8 库和 PyPI 构建依赖，所有下列程序均由来宾内的 share 运行 Cargo 安装。保留上游锁中 Cargo 报告的已撤回版本，mise 构建另有 proc-macro-error2 2.0.1 未来兼容性警告。
+
+已验证交互式 Nushell 和 systemd 用户会话。Go 编译执行输出 Go OK，Python 和 JavaScript 分别输出 Python OK、JavaScript OK，TypeScript 输出 42。未额外保存 UKI 的重启后，用户配置、个人文件、应用和语言工具仍可用。Codex 沙箱可直接运行 go、cargo、uv、deno。以下为重启后的虚拟机 `cargo install --list` 原始记录。
+
+~~~text
+codex-bwrap v0.137.0 (https://github.com/dsoyet/codex?rev=1fd47be30895ed14af77cc17a4453b5091a54acf#1fd47be3):
+    bwrap
+codex-cli v0.137.0 (https://github.com/dsoyet/codex?rev=77bbf679053c76b68a5309550a5e1e25f5a94af9#77bbf679):
+    codex
+deno v2.9.10 (https://github.com/dsoyet/deno?rev=cfe0328b8245873b9b90ea7038a313b5923dac57#cfe0328b):
+    deno
+files v0.1.0 (https://github.com/dsoyet/files?rev=1532f4ad8da7a79ca85d264feb8ec933aca9c0f1#1532f4ad):
+    files
+mise v2026.12.21 (https://github.com/dsoyet/mise?rev=06ae35f6bab6d2992cc55ce8121f9fc75afcd597#06ae35f6):
+    mise
+niri v26.4.0 (https://github.com/dsoyet/niri?rev=52957cfa9698f4509abb5846e9b24e745c97026c#52957cfa):
+    niri
+nu v0.108.0 (https://github.com/dsoyet/nushell?rev=da141be11b3acaa55b39321e5f9651d02aa2ed6f#da141be1):
+    nu
+panel v0.1.0 (https://github.com/dsoyet/panel?rev=4c197b8ed4803d8f6636f03e5d495da5577d5227#4c197b8e):
+    panel
+pinyin v0.1.0 (https://github.com/dsoyet/pinyin?rev=55623b78af915d1627e6c4bc1b4d7173527e8328#55623b78):
+    pinyin
+player v0.1.0 (https://github.com/dsoyet/player?rev=82e44234f9d8bd83ab65aaefbfe868085b0e4e53#82e44234):
+    player
+terminal v0.1.0 (https://github.com/dsoyet/terminal?rev=80c8001ea254aee42aa8c7667dae446d1ad63f5f#80c8001e):
+    terminal
+uv v0.14.0 (https://github.com/dsoyet/uv?rev=5fa93ac02c84eea0a6dd6eb672562b94d79a75a6#5fa93ac0):
+    uv
+    uvx
+~~~
+
+UX5406SA 已按最终授权在核验旧 UUID 和卸载状态后将 p5 格式化一次，未备份旧数据。新 UUID 为 92e40b01-18ca-4196-8edd-6c6514b4a0f3，分区标识不变。构建 SSH 身份在本机直接迁移。私有 UKI 在真机内存生成并校验，ESP 只更新 EFI/Linux 的 Buildroot 文件，保留两个旧版本。没有写入 NVRAM。重启前 BootOrder 为 0003,0001,0000，重启后读到 0003,0001,0000,0004,0005,0006，尾部增加了光驱、可移动设备、网络通用项。BootCurrent 和默认项仍为 0003 Buildroot。
+
+M19 私有 UKI 已独立启动，p5 直挂成功，share 的 Home 为 1000:1000、0700。已确认 eDP 连接、内置键盘与触控板枚举、Xe、Wi-Fi、SSH 和 os status。真机使用正式安装清单和预热的公共缓存，Cargo release 取 opt-level=1、64 个代码生成单元、关闭 LTO、去除调试信息和符号。临时解包工具只在 RAM 中使用。
+
+## M18（历史记录）
 
 在 CS64 上按顺序执行，使用 7945HX 现有 br-m51 和 SSH 配置。默认 QEMU，UX5406SA 构建和打包都加 PROFILE=ux。构建从通过哈希校验的 ux17/images 开始，使用 m18/ 独立输出并串行切换 Profile。先完成一个 Profile 的打包和测试，再构建另一个。只为缺少 EFI、initramfs 和 VFAT 的 QEMU 内核复制 M8 对象树并增量构建。Zenbook 沿用 M17 的内核、微码、模块和固件。
 
