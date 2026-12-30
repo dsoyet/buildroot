@@ -115,6 +115,14 @@ mise exec clang@24.0.0-c3223914 -- clang --sysroot="$sdk" \
 ./clang-test
 ~~~
 
+### UX5406SA 部署
+
+2026-12-30 经确认后部署 8202e4e。升级了 7945HX 上受限入口的构建脚本，保留 SSH 身份。核验机型、磁盘、p1/p5、M19 活动镜像后，用 os update 在真机合并设备状态。私有 UKI 从 360312320 降至 276386304 字节。回读确认 buildroot-previous.efi 与重启前 M19 镜像身份相同，保留其余引导文件。未格式化、改写 BootOrder 或向 NVRAM 发出写入操作。
+
+仅重启一次。SSH 恢复后确认新启动身份、版本、p5 直挂和 Home 1000:1000、0700。以 share 执行 sdk-init，C、C++ 和离线 Cargo 项目编译运行通过。重启前后 cargo install --list 完全相同，保留全部 12 包。Niri、Terminal、Nu、Files、Pinyin 和 Panel 的进程环境含对应 SDK 路径，Terminal 获得焦点，Terminal 和 Panel 加载 Intel Vulkan。systemd 用户环境和 Nushell 查找工具正常。Codex 沙箱成功查询 Cargo、GCC、uv、Deno、mise 和 Go 并运行新编译的 C++ 程序。os status 正常，系统与用户均无失败单元，ESP 已卸载，保持运行。
+
+真机沿用 M19 应用，未额外安装可选 Clang 或重复执行 mise 自举。未在真机执行回滚、第二次重启、真实账号登录或模型调用。后续同范围部署遵循 [SPEC.md 第 14.4 节](SPEC.md)。
+
 ## M19（历史记录）
 
 ### 启动和安装
