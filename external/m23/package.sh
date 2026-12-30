@@ -82,6 +82,7 @@ KDL
     fi
 )
 bash "$src/m19/profile.sh" "$profile" "$rev" "$src"
+chmod 755 "$root/usr/bin/brightness"
 bash "$src/m22/runtime.sh" "$base/out/staging"
 bash "$src/m19/os.sh" "$root" "$base/out"
 
