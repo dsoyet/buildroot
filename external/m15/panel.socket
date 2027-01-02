@@ -1,0 +1,12 @@
+[Unit]
+Description=Desktop settings requests
+
+[Socket]
+ListenStream=/run/panel.sock
+SocketGroup=desktop
+SocketMode=0660
+Accept=yes
+MaxConnections=6
+
+[Install]
+WantedBy=sockets.target
