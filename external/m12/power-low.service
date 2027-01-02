@@ -1,0 +1,13 @@
+[Unit]
+Description=Check for low battery
+ConditionACPower=false
+
+[Service]
+Type=oneshot
+User=desktop
+RuntimeDirectory=power-low
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/power check-low
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

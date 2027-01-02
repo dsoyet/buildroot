@@ -1,0 +1,15 @@
+[Unit]
+Description=Apply the CPU policy for the connected power source
+Before=niri.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/power apply
+StateDirectory=power
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ReadOnlyPaths=/sys
+ReadWritePaths=/sys/devices/system/cpu/cpufreq

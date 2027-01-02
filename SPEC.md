@@ -323,3 +323,12 @@ CS64 控制 7945HX 增量构建独立 UX5406SA Profile。复用 M8 用户态、S
 - 核对 Samsung MZVL21T0HCLR-00B00 S676NL0W386565，只在已有 ext4 p5（PARTUUID ce20d5cf-ac56-402d-b46a-7c7953a1a602）部署保留元数据的文件树，更新保护用户数据和设备配置。ESP p1（7d25cbf4-682c-4b77-af05-6e288761c630）只写 EFI/Linux 下 Buildroot 专用文件。禁止重新分区、格式化或改动其他分区及 Ventoy。
 - systemd-stub UKI 包含内核、必要 initrd、根 PARTUUID 命令行和 os-release。UEFI 直启 buildroot.efi，更新保留 buildroot-previous.efi。核查哈希、固件及启动项，独立启动项首次用 BootNext，保留 BootOrder 和安全设置。启动或 SSH 失败即停止重启，由 Live ISO 恢复。
 - 仅做真机核心验收，检查启动、存储、自动联网及 SSH、内屏与输入、Zed 编辑保存、ACP 认证界面、HTTPS/CDP、Intel 实机 WebGL2 和动态 WebGPU Canvas 读回及画面、中文输入、文件管理与选择、音频、依赖与权限和正常关机或一次重启。长期测试、性能与续航、历史回归、挂起、硬解和温控留待另行授权。不开发麦克风、摄像头、指纹、NPU 或蓝牙。
+
+## 9. M11–M13 物理机增量集成
+
+本轮以 M10 22b8b678 为基线，保留 M10 及 QEMU Profile。CS64 分三个独立 worktree，在 7945HX 独立目录增量构建，统一合入 UX5406SA 新 Profile。延续第 8 节的设备、分区、依赖、权限、普通用户和安全边界。只更新 p5 系统文件和 p1 专用 EFI 文件，保留上一版 UKI 及可恢复的对应系统产物，保护配置与用户数据。需要重启时仅用已有启动项与 BootNext。
+
+- M11 在 Xe 上使用仅 DRM 的 libva、iHD 和必要的 GmmLib，Chromium 走原生 Wayland 硬解，优先 DMA-BUF 进入 GPU 合成。目标 H.264、VP9、AV1，HEVC 以现有支持及许可为限。保留 ANGLE、Dawn、WebGL2、WebGPU、CDP、中文和沙箱。排除 GStreamer 等桌面媒体框架、编码功能开发、Widevine、受保护服务和独立播放器。用短样本检查 Profile、媒体引擎活动、浏览器解码器、高分辨率连续画面与音频、动态 WebGPU Canvas。
+- M12 轻量 Rust power 提供 status（AC、电池、充放电、剩余时间估算及实际策略）、performance、balanced、powersave、brightness 百分比。依实际 sysfs、HWP/EPP、CPUFreq 和 logind 能力切换并持久化，支持可配置插拔策略、电池节能、低电量提醒和按键、合盖识别。普通用户可查询和调光，特权最小化。不使用 setuid 工具、桌面电源框架或高频轮询。未确认可靠恢复前禁用挂起，不自动关机。验收真实状态、三模式回读、普通用户亮度和设置恢复。
+- M13 独立 Rust terminal 分离终端核心、Linux PTY、字体与渲染。优先复用成熟协议库和现有字体，winit 仅 Wayland，wgpu Vulkan，按需栅格化、字形纹理缓存、增量更新和批量绘制。普通用户 Nushell，支持 UTF-8、中英文宽字符、ANSI/TUI、回溯、选择与剪贴板、字号、缩放、多窗口、M6 组合提交和 XDG 配置。正确处理窗口尺寸和退出回收。Niri 管理窗口，优先 Super+Enter，文件管理器直接打开当前目录，保留 Zed 备用。验证 Intel GPU、交互管道、输入、复制粘贴、TUI、滚动缩放、关闭重开及目录。
+- 各阶段提供 build、test 任务，统一构建、审计、更新后仅做一次必要真机集成验收，覆盖 Niri、Wi-Fi、SSH、Zed、ACP 认证界面、音频及上述功能。长测、专项性能与功耗、历史回归、Vulkan Video、完整睡眠唤醒及扩展电源功能另行授权。
