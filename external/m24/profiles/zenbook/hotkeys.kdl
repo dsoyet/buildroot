@@ -1,0 +1,15 @@
+    XF86MonBrightnessUp {
+        spawn "busybox" "sh" "-ec" "d=/sys/class/backlight/intel_backlight; read m < $d/max_brightness; read c < $d/brightness; s=$((m/20)); v=$((c+(s?s:1))); exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetBrightness ssu backlight intel_backlight $((v>m?m:v))"
+    }
+    XF86MonBrightnessDown {
+        spawn "busybox" "sh" "-ec" "d=/sys/class/backlight/intel_backlight; read m < $d/max_brightness; read c < $d/brightness; s=$((m/20)); v=$((c-(s?s:1))); exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetBrightness ssu backlight intel_backlight $((v<1?1:v))"
+    }
+    XF86KbdBrightnessUp {
+        spawn "busybox" "sh" "-ec" "d=/sys/class/leds/asus::kbd_backlight; read m < $d/max_brightness; read c < $d/brightness; exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetBrightness ssu leds asus::kbd_backlight $((c<m?c+1:m))"
+    }
+    XF86KbdBrightnessDown {
+        spawn "busybox" "sh" "-ec" "d=/sys/class/leds/asus::kbd_backlight; read c < $d/brightness; exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetBrightness ssu leds asus::kbd_backlight $((c>0?c-1:0))"
+    }
+    XF86AudioRaiseVolume { spawn "audio" "up"; }
+    XF86AudioLowerVolume { spawn "audio" "down"; }
+    XF86AudioMute repeat=false { spawn "audio" "toggle"; }

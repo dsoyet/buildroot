@@ -1,0 +1,11 @@
+[Unit]
+After=systemd-logind.service
+Requires=systemd-logind.service
+
+[Service]
+User=share
+PAMName=niri
+WorkingDirectory=~
+TTYPath=/dev/tty1
+Environment=PATH=/usr/bin:/home/share/.cargo/bin:/home/share/.local/bin
+ExecStart=niri

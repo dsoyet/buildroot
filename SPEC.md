@@ -607,3 +607,186 @@ dist/m21/ux/ 提供 buildroot.efi、native-sdk.cpio.zst、SHA256SUMS、audit.jso
 保留 m23 和 m23-rc1 的 Tag、全部资产及关联源码分卷、两份正式 SDK 归档与清单、当前构建环境、远程入口、所需工具链和基础组件、源码、Git 历史、规范、文档及验收记录。禁止清理其他项目和全局缓存。Zenbook 仅做只读状态检查，保护当前及上一版 UKI，不改变任何分区、ESP、启动设置、用户文件或 /home/share，不停止系统或重启真机。
 
 仅核对发布及候选资产（T01）、SDK 与构建环境（T02）、保留盘依赖（T03）、Zenbook 的 `os status` 及运行状态（T04–T05）。在 README 按节点和磁盘记录实测前后占用与释放空间（T06）、删除数量及路径、大文件保留理由和未验证项。不新增功能，不重新发布、完整构建或重复恢复验收。
+
+## 19. M24 RAM-first 自包含开发操作系统
+
+本节独立定义 M24，优先于历史阶段的运行、交付与授权条款。基线为已验收的 M23。保留 M0–M23 的源码、文档、Release、独立构建、维护、验收及恢复能力。本轮仅授权在 rar8x 独立 Linux 环境复用 SDK、缓存和未变组件，通过 `task m24:build PROFILE=zenbook` 增量构建私有 UKI。保留所有旧版 EFI，新版仅回传 CS64 的 dist/m24/zenbook/hotkeys/。直接解包静态审核后停止，由用户手动安装和测试。不构建 QEMU、不运行虚拟机、不操作设备、不部署、不修改 ESP 或启动配置、不发布、不提交或推送。
+
+- 仅 Zenbook 使用 Buildroot 原生 FFmpeg，静态提供 avformat、avcodec、swresample 和 avutil。仅启用 file、MOV/Matroska、H.264/HEVC/VP9/AV1 解码及对应 VA-API 加速、AAC/Opus/Vorbis/MP3/FLAC 解码、前四种视频及 AAC/Opus/Vorbis 解析器和必要内部依赖。功能最小化，必要功能性能最优化。沿用 Buildroot 2026.11 package/ffmpeg/ffmpeg.mk 的 --enable-optimizations、--disable-small（CONFIG_SMALL=0）及 MMX 条件下自动引入的 host-nasm，保留其构建的 x86 SIMD 汇编与运行时 CPU 检测，不使用 -march=native，不安装 NASM、媒体工具、编码器、封装器、过滤器、网络协议或 nonfree 组件。
+- Buildroot 原生 libva 仅提供 DRM 后端，默认发现 Intel Media Driver iHD，经 GmmLib 和 Xe 支持 Lunar Lake，供 Showtime 通过 DRM PRIME 导出至 Vulkan，音频使用 ALSA。保留原有图形栈。原生 SDK 继续排除旧媒体文件，仅从同次 staging 导入四个静态库、libva 和 libva-drm 开发链接及对应头文件和 pkg-config 文件。QEMU 保持不变。
+- UKI 不含 Showtime。人工验收在无盘冷启动后从 crates.io 独立安装 `cargo install showtime --locked --root /usr`，验证硬件解码、画面和音频。
+- M24 同时是运行环境和可独立编译软件的原生开发环境。Zenbook 优先采用纯 Rust 图形应用技术栈，由应用自行解析和光栅化字体。系统提供 /usr/share/fonts/dejavu/DejaVuSansMono.ttf 和 /usr/share/fonts/noto/NotoSansSC-VF.ttf，保留字体许可，不提供 Fontconfig、FreeType、字体缓存生成程序或额外服务。图形终端由 share 用户通过 Cargo 按需安装，不固化到 UKI。保留 Rust、C/C++、Wayland 和 Vulkan 原生开发能力。
+- 仅 Zenbook 内核启用 CONFIG_FONTS=y、CONFIG_FONT_TER16x32=y，UKI 追加 fbcon=font:TER16x32，以内核内置 Terminus 16×32 显示 tty，不增加用户态字体工具或服务，不改变 QEMU 字体或 Niri 缩放。
+- 无持久化 UKI 的真机冷启动联网表现未达预期，移除 iwd。优先保证冷启动联网速度、可靠性和配置简单性。Zenbook 沿用 iwlwifi、iwlmld 和 net.ifnames=0，由 Buildroot 原生软件包管理 wpa_supplicant、libnl 和 OpenSSL，不维护自定义无线编译配置或构建脚本。使用最简非模板 /etc/systemd/system/wpa_supplicant.service，不写 [Install]，在 Buildroot preset 完成后以静态符号链接 multi-user.target.wants/wpa_supplicant.service → ../wpa_supplicant.service 启动，仅通过 Requires 和 After 等待异步创建的 wlan0 设备，通过 nl80211 和静态配置自动扫描、认证和重连，支持 WPA2/WPA3-Personal 和 ASCII 口令，日志进入 journal。不提供 Unix 控制 socket 或 D-Bus 管理接口，不安装无线管理客户端，不引入初始化脚本、首次扫描优化或频率缓存。
+- 两种 Profile 共享 Buildroot 配置和原生安装流程。保留上游 systemd-networkd 的通用网络管理能力，Zenbook 的 20-wlan.network 使用 [Match] Type=wlan 匹配无线设备，避免 Name= 匹配内核枚举名触发不稳定名称警告。保留 [Network] DHCP=yes，使用 [DHCPv4] UseHostname=no，避免租约主机名触发对已移除的 hostnamed 的设置请求。DHCPv4/v6、IPv6 RA/SLAAC、客户端标识、路由和 DNS 获取均沿用默认机制。systemd-resolved 负责 DNS，保留 resolv.conf 链接。三个网络服务直接使用默认 system.slice，不安装无线模板、示例配置、专属 preset 或额外 slice。Niri 不等待联网。QEMU 的 eth0、内核和构建方式不变。
+- Zenbook 内置 CONFIG_NETFILTER=y 和 CONFIG_NF_TABLES=y，由 Kconfig 选择 NETFILTER_NETLINK，解决 networkd 初始化 nftables 时内核缺少 NETLINK_NETFILTER 协议的问题。内置 IPv4 nftables、连接跟踪、NAT 链、地址伪装及 IPv4 FIB 查询，满足 systemd 262.2 在同一 Netlink 批次创建 DNAT 和 masquerade 规则的要求。内置 NFT_NAT 支持 IPv4 DNAT、SNAT 和 TCP/UDP 端口映射。networkd 可通过 DHCPServer 和 IPMasquerade=ipv4 原生配置网络共享。未来可按需用 Cargo 构建 Rust 程序，通过 NETLINK_NETFILTER 管理端口转发规则，由内核处理数据包。本轮不开发或安装该程序，不安装 nft、iptables、firewalld、dnsmasq 或 wireguard-go，不默认启用 DHCP 服务端、NAT、端口映射、网络转发、热点或自定义规则，不增加常驻进程。
+- Zenbook 通过 Buildroot 的 BR2_PACKAGE_WPA_SUPPLICANT_AP_SUPPORT 保留普通 WPA2/WPA3 热点能力。使用 Buildroot 原生软件包，通过 external.mk 裁剪附属协议，保留 WPA2/WPA3-Personal 密码认证和 SAE。保留 nl80211、PMF、SAE 密码元素派生及 ASCII 口令。普通个人密码认证和热点无需 SAE-PK、Suite B 企业认证或自动配网，故禁用 SAE-PK、Suite B（含 192 位）、P2P / Wi-Fi Direct、WPS 自动配网、DPP / Wi-Fi Easy Connect（含 DPP2、DPP3）和 OWE / Wi-Fi Enhanced Open。不提供 Unix Socket 和 D-Bus 无线管理接口。Buildroot 在禁用后会回填启用列表中的选项，因此 external.mk 同时过滤该列表。事件 37 为 EVENT_EAPOL_TX_STATUS，缺少 CONFIG_AP 时落入未知事件分支。启用后由 AP 回调处理，无 AP 实例时直接返回。默认仍为 station，不自动创建热点，不改变 wlan0 服务、认证配置或管理接口。
+- Zenbook 保持 Buildroot 的 WPA_SUPPLICANT、WPA3 和 AP_SUPPORT 选项开启，最终无线裁剪配置为
+
+```makefile
+WPA_SUPPLICANT_CONFIG_DISABLE += CONFIG_CTRL_IFACE_DBUS_INTRO CONFIG_P2P CONFIG_DPP CONFIG_OWE CONFIG_SAE_PK CONFIG_SUITEB CONFIG_TDLS
+WPA_SUPPLICANT_CONFIG_ENABLE := $(filter-out CONFIG_P2P CONFIG_DPP CONFIG_OWE CONFIG_SAE_PK CONFIG_SUITEB%,$(WPA_SUPPLICANT_CONFIG_ENABLE))
+```
+
+- 无线功能按实际使用需求裁剪，体积仅作参考。同一 AP 下设备之间无需 TDLS 直接无线链路，通过 external.mk 在编译期关闭 CONFIG_TDLS。多 AP 漫游是正式需求。802.11k 沿用上游默认 RRM 支持，不定义 CONFIG_NO_RRM。802.11v 由 CONFIG_BGSCAN_SIMPLE=y 自动启用 CONFIG_WNM，沿用默认允许的 BSS Transition Management。关闭管理接口后不提供手动请求邻居报告的入口。802.11r 保留 CONFIG_IEEE80211R=y，通过 FT-PSK、FT-SAE 启用。实际漫游效果取决于驱动、固件和 AP 支持。首次连接完成后使用全局 bgscan="simple:10:-70:60:1"。simple 按信号强度选择扫描周期，10 为短周期（秒），−70 为信号阈值（dBm），60 为长周期（秒），沿用上游的信号监测和周期回退机制。现有个人网络使用 key_mgmt=WPA-PSK SAE FT-PSK FT-SAE、ieee80211w=1 和 sae_pwe=2。802.11r 在 AP 支持且移动域和认证配置正确时加速切换，普通 AP 仍可使用 PSK 或 SAE。不绑定 BSSID 或限制频率、信道。同一二层网络内尽可能保持 IP 地址和现有连接，不承诺零丢包或零延迟。
+
+- 第四个参数 1 在两次普通后台扫描之间尝试一次 802.11v BTM Query，优先利用 AP 提供的候选信息。wpa_supplicant 2.12 在满足条件时先递增计数再取模，初始化后第一次定时动作是普通扫描，第二次才是查询，之后交替。当前 AP 未声明 BSS Transition 支持、BTM 被禁用或查询发送失败时，本轮直接走普通扫描。发送成功后重新安排定时器，AP 不保证响应，无响应时下一轮仍可普通扫描，查询可能推迟下一次普通扫描。此机制不依赖无线管理客户端，也不发起独立的 802.11k Neighbor Report Request。实际收益由真机漫游测试确认。
+
+**Zenbook wpa-personal 真机冷启动基线**
+
+用户已验证此前四项网络警告均消失。下表为单次冷启动实测，时间从内核启动起算，不作为固定性能保证。
+
+| 阶段 | 时间 |
+| --- | ---: |
+| networkd 启动 | 4.227 s |
+| wpa_supplicant 启动 | 4.254 s |
+| Niri 启动 | 4.263 s |
+| Wi-Fi 开始认证 | 8.134 s |
+| Wi-Fi 完成认证 | 8.241 s |
+| DHCPv4 地址获取 | 8.287 s |
+
+- 仅 Zenbook 内置 CONFIG_WIREGUARD=y，由 Kconfig 选择依赖。未来使用 networkd 原生 .netdev 和 .network 配置，不提供独立 VPN 守护进程或 WireGuard 用户空间工具。本轮不预设 VPN 接口、密钥、端点、路由或 DNS。
+- BusyBox ash 启用原生命令行编辑（CONFIG_FEATURE_EDITING=y、CONFIG_FEATURE_EDITING_HISTORY=255），支持左右移动、上下浏览内存历史、退格和行内编辑。不增加 readline、Shell、终端包装器或历史持久化，不改变 Nushell。
+
+### 19.1 启动和存储
+
+只支持 x86_64 UEFI qemu（VirtIO GPU、网络、HDA）和 zenbook（ASUS UX5406SA，Core Ultra 7 258V，Xe、BE201、SoundWire）。共享用户态与开发链，按硬件选择最小内核、模块、固件、微码、网络及音频配置。保留两者的 VT 显示和输入。portable、通用硬件和额外驱动另议。
+
+固件直接加载单一 UKI，包含 systemd-stub、Linux 6.18.7、所需早期微码和压缩 newc initramfs。可命名 EFI/BOOT/BOOTX64.EFI 或 EFI/Linux/buildroot-m24.efi，未来通过 Boot Menu、BootNext 或 USB 选择，保留 M23 原文件。不使用 GRUB、systemd-boot 或磁盘根切换。内核 tmpfs rootfs 直接运行 systemd，保持默认容量限制、按需分配和释放，保留 proc、sysfs、devtmpfs、run 等虚拟文件系统。无磁盘也能正常启动并脱离介质运行。不自动发现挂载内部盘、ESP、USB 数据、Home 或启用磁盘交换，不绑定磁盘身份，不迁移旧数据。
+
+构建时创建空的 /root（0:0）和 /home/share（1000:1000），均 0700。项目、缓存、安装和运行状态默认仅驻留 RAM，关机丢失。Cargo、uv、Codex 自行按默认规则创建目录，不预置任何应用目录。root 可手动挂载 ext4 到独立目录并设置权限，或暂停相关会话后挂到 /home/share，后者会遮蔽已有 RAM 数据，卸载后重新可见。无专用存储服务或工具。
+
+组装时独立于源码权限设置目录和文件模式。/、/etc、/etc/ssh 为 0:0 0755，passwd、group、sshd_config 及普通配置为 0:0 0644，shadow 为 0:0 0600，/tmp 为 0:0 1777。保留服务账户及必要特殊权限，保持 OpenSSH StrictModes 开启。逐项审计最终归档，拒绝未经授权的普通用户写权限。
+
+### 19.2 身份、会话与网络
+
+QEMU 和 Zenbook 均仅启用一个非模板服务 `getty.service`。开机时，`multi-user.target` 通过静态链接 `/etc/systemd/system/multi-user.target.wants/getty.service -> ../getty.service` 直接启动服务，不依赖 `getty.target`。服务默认归入 `system.slice`，不创建 `system-getty.slice`。
+
+getty.service 的完整配置如下。
+
+```ini
+[Service]
+ExecStart=busybox getty 0 tty3 linux
+Restart=always
+```
+
+波特率参数 `0` 表示保持当前波特率。BusyBox getty 不会自动设置 `TERM=linux`，因此保留 `linux` 参数。退出登录后，systemd 按 `Restart=always` 重启 getty，重新显示登录界面。省略 `Description=`，由 systemd 使用服务名 `getty.service` 作为默认描述。启动依赖、环境变量、重启间隔等适用默认值的选项均不显式配置。
+
+tty3 是唯一的 root 维护控制台。tty1 留给 Niri，除 tty3 外不启动任何 getty。logind 保持 NAutoVTs=0、ReserveVT=0 和 UserStopDelaySec=infinity，不按需启动控制台。
+
+Zenbook 显示电源管理仅由该 Profile 启用，QEMU 保持不变。
+
+| 场景 | 实现机制 |
+|---|---|
+| tty3 空闲 5 分钟息屏，按键恢复 | Linux `consoleblank=300` |
+| Niri 合盖关闭所有显示输出 | `switch-events` 的 `lid-close` 通过 `spawn` 执行 `niri msg action power-off-monitors` |
+| Niri 开盖恢复显示 | `switch-events` 的 `lid-open` 通过 `spawn` 执行 `niri msg action power-on-monitors` |
+| 合盖保持系统运行 | systemd-logind `HandleLidSwitch=ignore`，接电时沿用该策略，扩展坞默认忽略合盖 |
+
+锁定的 Niri（52957cfa）仅在检测到外接显示器时原生禁用合盖内屏。事件绑定使用 Niri 自动传给子进程的 `NIRI_SOCKET`，通过 IPC 控制所有显示输出，覆盖仅使用内屏的场景。保留原生输入唤醒，不提供 Wayland 空闲自动息屏。合盖不触发休眠、锁屏或注销，SSH、后台编译和用户服务继续运行。不增加软件包、常驻进程、服务或脚本。
+
+Zenbook 真机已验证：文本控制台自动息屏后，eDP 接口的 DPMS 状态由 `On` 变为 `Off`。
+
+交互用户仅 root、share，登录 Shell 均为 /usr/bin/nu，脚本保留 /bin/sh。其余账户仅供系统服务使用。tty3 使用 BusyBox getty 和 BusyBox login，直接验证 shadow，无登录 PAM、自动登录、sudo 或额外提权机制。root PATH 仅含系统目录，可手动维护 RAM 系统、磁盘及 EFI 文件。可由管理员使用 systemd-run --pty --uid=share --working-directory=/home/share /usr/bin/nu 启动普通用户命令行。应用、编译、Codex 均以 share 运行。
+
+公开镜像锁定口令，不含管理员密码、SSH 私钥、授权、公用设备身份、无线或 API 凭据。未注入认证时 tty3 无法登录。个人 Zenbook 构建通过 M24_AUTH_DIR 指定仓库外的私有目录，仅在封装时注入指定本地口令的 SHA-512 crypt 哈希（root.hash）、原 Buildroot 管理公钥（沿用仓库外 operator.pub 输入，原样安装为 /etc/ssh/authorized_keys，镜像内不保留旧名或兼容链接）和独立 Ed25519 主机密钥（ssh_host_ed25519_key）。root 口令仅供 tty3 登录，成功后直接进入 Nushell。SSH 仅允许 root 通过 /etc/ssh/authorized_keys（0:0，0600）公钥认证，主机私钥同目录同权限。SSH 拒绝密码和键盘交互认证，转发采用 OpenSSH 默认策略。缺少主机密钥或授权文件时不启动 SSH 服务。保持主机身份校验，不复制用户私钥。口令、哈希和私有主机密钥不得进入源码、Git、日志或公开 Release。保留 SSH 客户端和密钥工具。仓库外的 M24_AUTH_DIR/wpa_supplicant.conf 是个人构建唯一的无线配置来源，直接管理网络列表、认证方式及漫游策略。UKI 封装只将该文件原样安装至 /etc/wpa_supplicant.conf（0:0，0600），不含控制接口指令。修改配置后重启 wpa_supplicant.service。无线凭据不得进入源码、Git、日志或公开 Release。
+
+QEMU 和 Zenbook 共用以下完整的 /etc/systemd/system/sshd.service。由封装时建立的 multi-user.target.wants/sshd.service -> ../sshd.service 静态链接启动。两个文件均须为非空普通文件，否则跳过服务。
+
+    [Unit]
+    ConditionFileNotEmpty=/etc/ssh/ssh_host_ed25519_key
+    ConditionFileNotEmpty=/etc/ssh/authorized_keys
+
+    [Service]
+    ExecStart=/usr/bin/sshd
+
+/etc/ssh/sshd_config 的完整内容如下。
+
+    AllowUsers root
+    AuthorizedKeysFile /etc/ssh/authorized_keys
+    AuthenticationMethods publickey
+    Subsystem sftp internal-sftp
+
+在方案 B 基础上进一步精简后，sshd.service 从 6 项减至 3 项，sshd_config 从 10 项减至 4 项，共从 16 项减至 7 项，减少 56.25%，同时省略 -D 和 -e。
+
+- OpenSSH 10.6p2 的 servconf.h 和 servconf.c 默认允许本地和远程 TCP 转发、动态 SOCKS 代理、SSH Agent 及 Unix Socket 转发，默认关闭 X11、TUN/TAP 转发及 GatewayPorts。远程 TCP 转发默认仅监听回环地址。服务端不显式设置转发选项。
+- 不设置 HostKey。OpenSSH 10.6p2 的 servconf.c（fill_default_server_options）按 pathnames.h 添加 RSA、ECDSA、Ed25519 和 ML-DSA-44/Ed25519 默认候选路径，sshd.c 加载可用密钥。M24 私有镜像只注入原有 /etc/ssh/ssh_host_ed25519_key（0:0，0600），不安装其他主机密钥，不自动生成密钥。保持主机身份依赖镜像中只有这一份主机密钥。
+
+- OpenSSH 10.6p2 的 auth2.c 中，auth2_setup_methods_lists 建立认证方法列表，authmethod_lookup 调用 auth2_method_allowed 检查请求的方法是否符合列表。只配置 AuthenticationMethods publickey 即可排除密码和键盘交互认证，即使各自的开关默认开启也不能通过。AllowUsers root 限制账户，AuthorizedKeysFile 仅指定系统级授权文件，不依赖 Home。
+
+- systemd 262.2 的 src/core/unit.c（unit_description）默认显示 sshd.service。OpenSSH 10.6p2 的 servconf.c（fill_default_server_options、add_listen_addr）使用通配地址，sshd.c（listen_on_addrs）可在 Wi-Fi 连接和 DHCP 获址前监听，省略 After=network.target。
+- OpenSSH 配置结果指定 /var/empty，Buildroot 2026.11 的 package/openssh/openssh.mk（OPENSSH_PERMISSIONS）创建 0:0 0755 目录，sshd.c 检查权限分离目录和账户，无需 RuntimeDirectory=sshd。
+- systemd 的 src/core/load-fragment.c 保留命令中的 argv[0]。本构建无 getexecpath，OpenSSH 的 openbsd-compat/openbsd-compat.h 和 sshd.c（main、sighup_restart）要求回退使用的执行路径为绝对路径，以支持 re-exec，必须保留 /usr/bin/sshd。
+- systemd 的 src/core/exec-invoke.c 调用 setsid。OpenSSH 的 misc.c（daemonized）检测无控制终端、父进程为 PID 1 且自身为会话首进程，sshd.c 据此避免再次后台化，省略 -D。log.c 默认通过 syslog 输出，由 systemd-journald-dev-log.socket 经 /dev/log 接收，省略 -e。
+- servconf.h（SSHD_CONFIG_ENTRIES 及 PAM 选项）和 servconf.c（fill_default_server_options）默认采用 PermitRootLogin prohibit-password、UsePAM no 和 StrictModes yes。虽编译支持 PAM，package.sh 已替换 Buildroot 安装的服务端配置，以上默认值生效。
+
+方案 B 已在 Zenbook 运行系统中手动重启服务并验证持续运行、systemd 主监听进程跟踪、IPv4 和 IPv6 监听、root 公钥登录及 journald 日志。以上验证仅覆盖方案 B。本次默认主机密钥加载、认证白名单精简、授权文件改名及恢复默认转发策略尚待验收，包括新 EFI 冷启动、主机身份核对、root 公钥登录、拒绝非授权认证、转发功能、SFTP 和 QEMU 运行。
+
+renderD128 的 udev 事件触发系统 niri.service。QEMU 和 Zenbook 共用以下完整配置。
+
+```ini
+[Unit]
+After=systemd-logind.service
+Requires=systemd-logind.service
+
+[Service]
+User=share
+PAMName=niri
+WorkingDirectory=~
+TTYPath=/dev/tty1
+Environment=PATH=/usr/bin:/home/share/.cargo/bin:/home/share/.local/bin
+ExecStart=niri
+```
+
+两个服务合计 10 项配置指令，Niri 8 项，getty 2 项。Niri 的独立配置项由 19 项减少至 8 项，减少 57.9%。
+
+两个 ExecStart 均直接指定程序名。systemd 262.2 的 src/core/exec-invoke.c 调用 src/basic/path-util.c 中的 find_executable_full，未设置 ExecSearchPath 时使用 default_PATH() 查找 niri 和 busybox。此查找不读取服务环境中的 PATH。Niri 保留 PATH 供会话内程序使用，无需 env、Shell 或包装脚本。
+
+仅 Zenbook 在系统 Niri 配置的同一 binds 块内绑定 XF86MonBrightnessUp/Down、XF86KbdBrightnessUp/Down、XF86AudioRaiseVolume、XF86AudioLowerVolume 与 XF86AudioMute。六个增减键按 Niri 默认机制重复，静音切换使用 repeat=false。全部按需 spawn，保留原快捷键和合盖处理。QEMU 保持不变。不改内核、设备权限或音频路由，不新增软件包、脚本、可执行程序、服务、常驻进程或 OSD。
+
+亮度键内联调用 busybox sh -ec，只读 sysfs，由 ash 内置 read 和整数运算计算目标，exec busctl 调用当前会话的 logind SetBrightness，权限由 logind 校验。backlight/intel_backlight 每次调整 max_brightness 的 5%（向下取整，至少 1），范围 1 至最大值。leds/asus::kbd_backlight 每次一级，范围 0 至最大值。无独立 brightness 脚本。真机已验证通过 Niri 调用 logind 调节屏幕亮度。七键事件、长按、边界、键盘背光、静音恢复及实际听感待冷启动验收。
+
+Zenbook 的 /usr/bin/audio 保留 ALSA 初始化服务、PCM、dmix、四路 CS35L56 同步控制和 test。原百分比乘四令 50% 落在 −50 dB，中低音量过低。按 ALSA mapped volume 的宽动态范围算法，以 ALSA-lib 查询的 TLV 分贝值计算振幅增益的立方根 10^(dB/60)，在最低增益与 0 dB 间归一化。百分比反算后量化为硬件值，上限 400 且不超过 0 dB。status 反向换算感知百分比。up/down 按实际读数增减 5 个百分点，限制在 0–100%，保持静音状态。mute/unmute/toggle 仅操作开关。init 与 audio 65 使用同一映射，默认感知音量 65% 并取消静音。静态审核须验证映射单调、双向量化、上限和 init 与 65 写入相同音量及默认开启开关。
+
+Niri 26.4.0 使用 src/main.rs 的 config_path 和 niri-config/src/lib.rs 的 ConfigPath::load_inner、load_or_create 搜索配置。服务不传配置参数，也不设置 NIRI_CONFIG。优先读取用户配置 $XDG_CONFIG_HOME/niri/config.kdl（默认 ~/.config/niri/config.kdl），不存在时读取 UKI 内置的 /etc/niri/config.kdl。两者均不存在时，Niri 会尝试以程序内置默认内容创建用户配置。M24 不复制或初始化用户配置，不保留旧路径或兼容链接。手动挂载 Home 后，重新启动 Niri 即可让已有用户配置优先于系统配置。
+
+其余精简依据如下。
+
+- systemd 262.2 的 src/core/unit.c（unit_description）默认显示服务名。79-niri.rules 的 SYSTEMD_WANTS 在设备就绪时触发启动（src/core/device.c，device_add_udev_wants），无需另排 renderD128 的启动顺序。src/login/logind-session.c（session_start_scope）已将普通用户会话 scope 排在 systemd-user-sessions.service 之后。保留对 logind 的 Requires 和 After，确保手动启动时拉起并等待 logind，避免 pam_systemd.c（register_session）在 logind 尚未运行时跳过注册。
+- package.sh 移除 getty 生成器并清理默认实例，配合禁用自动 VT，只有 tty3 运行 getty。tty1 由 Niri 独占，无需声明 getty 冲突或额外挂断。src/core/exec-invoke.c（exec_context_get_tty_for_pam）可通过 TTYPath 设置 PAM_TTY。由 logind-session.c（session_prepare_vt、session_restore_vt）管理 VT，不额外重置终端。使用默认空输入时，src/core/service.c（service_fix_stdio）采用管理器默认的 journal 输出。
+- Buildroot 2026.11 的 package/seatd/seatd.mk 只启用 libseat 的 systemd logind 后端，禁用 seatd 和 builtin。libseat 0.9.1 的 libseat/libseat.c（libseat_open_seat）自动选择时跳过 noop，因此唯一可选后端为 logind。pam_systemd.c 读取 type=wayland 并回写 XDG_SESSION_TYPE。package/systemd/systemd.mk 指定默认 C.UTF-8，src/shared/locale-setup.c（locale_setup）提供 LANG。服务只显式设置 PATH，保留用户安装程序的搜索目录。
+- systemd 262.2 的 src/core/exec-invoke.c（apply_working_directory）在 WorkingDirectory=~ 时按 User=share 解析 Home，优先使用会话环境中的 HOME，缺省时读取用户记录。M24 在内存根文件系统中创建 /home/share，无需持久化 Home。
+
+Zenbook 已在运行中的系统手动验证方案 C。验证时使用固定工作目录、绝对可执行路径和显式配置路径，执行 daemon-reload 后正常重启 Niri。图形会话正常绑定 seat0、tty1，自动识别为 user，旧图形会话正常清理，原 manager 会话与 systemd --user 进程保持不变，journal 日志正常。改用 WorkingDirectory=~、按程序名启动两个服务和自动搜索 Niri 配置后尚未运行验证，最新 EFI 的冷启动、异常退出恢复和 QEMU 运行尚未验收。
+
+M24 Zenbook 暂时保留现有 dbus-daemon 和上游 dbus.service，仅通过 /etc/systemd/system/dbus.service.d/slice.conf 在 [Service] 中设置 Slice=xanflorp.slice，将 dbus.service 从 system.slice 移入独立的 xanflorp.slice。由 systemd 自动创建该 slice，不另建或启用 slice 单元，不添加显式依赖、启动顺序、启动链接或资源限制。保持 D-Bus 的启动方式、权限和通信机制不变。QEMU 保持不变。待 Varlink 生态成熟后再研究移除 D-Bus。
+
+保留系统 D-Bus、logind、seat、VT、设备访问、session scope 和 XDG_RUNTIME_DIR。Niri 和 systemd 用户管理器均使用最小 PAM 栈，由 pam_systemd 自动识别 Session Class。Niri 的 Wayland 会话为 user，自动启动 share 的 user@1000.service（systemd --user），其会话为 manager。支持 systemctl --user 和 systemd-run --user，保留 systemd 默认 Capability 策略，包括 CAP_WAKE_ALARM。保留 pam_deny.so 和默认拒绝策略。
+
+Niri 会话负责图形桌面和设备访问。首次登录（通常为首次启动 Niri）时，logind 启动 user@1000.service（systemd --user）。共享配置 UserStopDelaySec=infinity 使用户管理器持续运行，直至系统关机或被显式停止。用户级后台服务和定时器的生命周期独立于 Niri，Niri 停止、崩溃或重启均不会因此中断它们。不启用 linger。
+
+    # /etc/pam.d/niri
+    auth     required pam_rootok.so
+    account  required pam_permit.so
+    session  required pam_systemd.so type=wayland
+
+    # /etc/pam.d/systemd-user
+    auth     required pam_rootok.so
+    account  required pam_permit.so
+    session  required pam_systemd.so
+
+QEMU 与 Zenbook 均禁用 SIT 隧道（CONFIG_IPV6_SIT=n），保留原生 IPv4、IPv6（CONFIG_IPV6=y）及现有网络功能。
+
+不使用 linger、自定义启动脚本、额外会话总线或显示管理器。不检查应用存在性，不降级 Shell，不复制或生成用户配置，无 Home 条件、desktop-shell、desktop-session、desktop-storage 或应用自启动。
+
+### 19.3 无盘开发与裁剪
+
+基础系统包括 Buildroot 2026.11、systemd 262.2、glibc 2.44、BusyBox、Wayland、Mesa、输入与 ALSA、Git HTTPS/SSH、CA、Niri 和 Nushell。集成 M23 Release 原生 GCC 15.3.0、G++、Binutils 2.46.1、CRT、头文件、链接接口和 pkg-config。提供 Make、bc、flex、bison、m4、归档压缩、文本工具及脚本解释器，覆盖两套配置的内核与模块构建，包括 objtool 所需 ELF、zlib 和证书处理所需 OpenSSL。Python 由 uv 按需获取。集成官方 Rust 1.100.0、标准库、Cargo、rustdoc、链接器、uv、uvx、Codex CLI。固定 M23 应用提交、锁文件及功能选项，保持 Codex 源码、默认权限确认、share 身份、内核命名空间和 seccomp。M24 不构建独立 codex-bwrap，不打包 bwrap，依赖外部 bwrap 的沙箱操作可能失败。启动后无需 SDK 初始化、Rustup 或批量安装。
+
+不内置 Terminal、Files、Player、Panel、Pinyin、mise、Deno、Zed、Codex ACP、Chromium、Node.js 或它们的配置、缓存、安装记录和服务。无 os 命令及其保存、更新、回滚、构建、状态、日志、取消、恢复、导出功能，无远程构建客户端、登记、部署、灾备、磁盘维护或清理自动化。历史运维与打包工具留在仓库。
+
+### 19.4 构建边界
+
+Taskfile 的 m24:build 以 PROFILE=qemu 或 zenbook 选择 external/m24 最终配置。支持 rar8x 隔离 Debian 与具备相同依赖的 x86_64 Linux 宿主，包括未来的 Zenbook。使用公开锁定输入，可复用源码下载缓存。External SDK 仅供构建机交叉编译，原生 SDK 仅集成到目标系统，不重编 GCC、Binutils 或 Rust。禁止依赖历史输出、固定工作路径或多代配置修改脚本。每个 dist/m24/<profile>/ 独立交付 UKI、软件和文件清单、有效构建及内核配置、SHA256SUMS。未来验收重点为无盘启动、权限边界、网络、工具链、内核构建和 Codex 沙箱，须另行授权。
+
+宿主依赖以 README.md 的 M23 路径 A Debian 13 amd64 软件清单为基准，另需 Task v3、pkg-config、cmake、ninja-build 和 dpkg-deb。使用普通用户、可执行且支持符号链接的无空格工作路径。Zenbook 的 M10 Mesa 编译配方要求构建 UID 1000。两种构建均需 nix-store 解包固定的 systemd-stub。仓库根目录入口为 `task m24:build PROFILE=qemu` 或 `task m24:build PROFILE=zenbook`。dist/m24 下的 dl、downloads 和 cargo 分别缓存 Buildroot/SDK 归档、锁定的 NAR/Rust 等下载和 Cargo 源码。每次从独立临时树组装 buildroot-m24.efi，不导入已有根树、Home 或设备配置。Zenbook 的 Linux 源码构建需要 kernel.sh 中的 MEI GSC proxy 对 Xe 的 Kconfig 适配。

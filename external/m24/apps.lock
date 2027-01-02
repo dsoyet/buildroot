@@ -1,0 +1,4 @@
+nushell da141be11b3acaa55b39321e5f9651d02aa2ed6f --no-default-features --bin nu nu
+niri 52957cfa9698f4509abb5846e9b24e745c97026c --no-default-features --bin niri niri
+codex 77bbf679053c76b68a5309550a5e1e25f5a94af9 --bin codex codex-cli
+uv 5fa93ac02c84eea0a6dd6eb672562b94d79a75a6 --no-default-features --bin uv --bin uvx uv

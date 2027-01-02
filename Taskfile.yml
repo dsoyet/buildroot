@@ -408,3 +408,12 @@ tasks:
   m23:verify:
     cmds:
       - uv run --no-project python external/m23/release.py m23 --verify {{.CLI_ARGS}}
+  m24:build:
+    desc: Build a standalone M24 UKI on x86_64 Linux
+    platforms: [linux]
+    requires:
+      vars:
+        - name: PROFILE
+          enum: [qemu, zenbook]
+    cmds:
+      - bash external/m24/build.sh {{.PROFILE}}

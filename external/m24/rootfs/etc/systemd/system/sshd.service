@@ -1,0 +1,6 @@
+[Unit]
+ConditionFileNotEmpty=/etc/ssh/ssh_host_ed25519_key
+ConditionFileNotEmpty=/etc/ssh/authorized_keys
+
+[Service]
+ExecStart=/usr/bin/sshd

@@ -1,0 +1,9 @@
+[Unit]
+Description=Initialize playback mixer
+After=dev-snd-controlC0.device
+Before=niri.service
+
+[Service]
+Type=oneshot
+User=share
+ExecStart=/usr/bin/audio init

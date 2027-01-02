@@ -1,0 +1,1 @@
+SUBSYSTEM=="drm", KERNEL=="renderD128", TAG+="systemd", ENV{SYSTEMD_WANTS}+="niri.service"

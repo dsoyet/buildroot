@@ -1,0 +1,4 @@
+AllowUsers root
+AuthorizedKeysFile /etc/ssh/authorized_keys
+AuthenticationMethods publickey
+Subsystem sftp internal-sftp

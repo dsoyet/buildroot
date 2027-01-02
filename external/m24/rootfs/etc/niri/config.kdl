@@ -1,0 +1,21 @@
+hotkey-overlay {
+    skip-at-startup
+}
+xwayland-satellite {
+    off
+}
+animations {
+    off
+}
+layout {
+    default-column-width { proportion 0.62; }
+}
+output "eDP-1" { scale 2; }
+binds {
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Q { close-window; }
+    Mod+Shift+E { quit skip-confirmation=true; }
+}
