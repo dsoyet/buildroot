@@ -1,0 +1,65 @@
+--- tree.rs
++++ tree.rs
+@@ -150,7 +150,7 @@
+             }
+             let excluded = matches!(
+                 name.as_slice(),
+-                b"proc" | b"sys" | b"dev" | b"run" | b"tmp" | b"boot" | b"data"
++                b"proc" | b"sys" | b"dev" | b"run" | b"tmp" | b"boot" | b"home/share"
+             );
+             require(!excluded || kind == DIR, "Unsafe mount point")?;
+             require(
+@@ -201,9 +201,6 @@
+                         b"var/lib/systemd/network" => (102, 105),
+                         b"var/log/journal" => (0, 104),
+                         b"var/www" => (33, 33),
+-                        n if n == b"home/desktop" || n.starts_with(b"home/desktop/") => {
+-                            (1000, 1000)
+-                        }
+                         _ => (0, 0),
+                     }
+                 }
+@@ -211,7 +208,7 @@
+                     node.mode = DIR
+                         | match name.as_slice() {
+                             b"tmp" => 0o1777,
+-                            b"boot" => 0o700,
++                            b"boot" | b"home/share" => 0o700,
+                             _ => 0o755,
+                         };
+                     node.uid = 0;
+@@ -497,6 +494,12 @@
+         scan.nodes.insert(BASE.to_vec(), special(base));
+     }
+     require(
++        scan.nodes.get(b"home/share".as_slice()).is_some_and(|n| {
++            n.mode == DIR | 0o700 && n.uid == 0 && n.gid == 0
++        }) && !scan.nodes.keys().any(|p| p.starts_with(b"home/share/")),
++        "Expected an empty, root-owned Home mount point",
++    )?;
++    require(
+         scan.nodes.contains_key(BASE)
+             && scan.nodes.contains_key(b"init".as_slice())
+             && scan
+--- update.rs
++++ update.rs
+@@ -17,7 +17,7 @@
+ const NEXT: &str = "/tmp/.m19-maintenance/next.efi";
+ const LIMIT: u64 = u32::MAX as u64;
+ pub const WARNING: &str =
+-    "Rollback also restores previous configuration and user data. /data is unaffected.";
++    "Rollback restores system configuration. /home/share is unaffected.";
+
+ pub enum Action<'a> {
+     Save,
+--- image.rs
++++ image.rs
+@@ -167,7 +167,7 @@
+         };
+         let kind = if self.public { "public" } else { "private" };
+         format!(
+-            "rw net.ifnames=0 {console}m19.profile={} m19.rev={} m19.kind={kind} m19.id={}",
++            "rw net.ifnames=0 {console}m19.profile={} m19.rev={} m19.kind={kind} m19.home=share m19.id={}",
+             self.profile, self.rev, self.id
+         )
+     }

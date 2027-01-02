@@ -1,0 +1,88 @@
+#!/bin/bash
+# Only run inside a freshly allocated work directory, outside the SDK chroot.
+set -euo pipefail
+test "$(id -u)" = 1000
+[[ $PWD =~ /m19/vm-[[:alnum:]]{6}$ ]]
+umask 077
+for file in data.raw esp.raw cache.raw; do
+    [[ ! -e $file && ! -L $file ]]
+done
+truncate -s 40G data.raw
+mkfs.ext4 -q -L M19DATA -E root_owner=0:0 data.raw
+truncate -s 2049M esp.raw
+echo '2048,4194304,ef,*' | sfdisk -q esp.raw
+mkfs.fat -F 32 -n M19ESP --offset=2048 esp.raw 2097152
+mmd -i esp.raw@@1048576 ::EFI ::EFI/Linux
+(
+    flock -sn 9
+    grep -q '^qemu ' ../built
+    (cd ../images && sha256sum -c --status SHA256SUMS)
+    mcopy -i esp.raw@@1048576 ../images/buildroot.efi ::EFI/Linux/buildroot.efi
+) 9<..
+
+# Only public crates.io downloads and the pinned Git databases. Recreate bare
+# configs locally so no hooks, credential helpers or host-specific remotes travel.
+mkdir -p inputs/cargo/{git/db,registry/{index,cache}}
+for cache in ../../{m19-d/cargo,m19-a/cargo,m19-b/ready,m19-c/cargo}; do
+    for kind in cache index; do
+        dir=$cache/registry/$kind/index.crates.io-1949cf8c6b5b557f
+        if [[ -d $dir ]]; then cp -a "$dir" inputs/cargo/registry/"$kind"/; fi
+    done
+    for db in "$cache"/git/db/*; do
+        name=$(basename "$db")
+        case $name in
+            niri-3251196ab7087178|nushell-8577bb8d29526e00|smithay-7589cbd7bb6fc731|\
+            wgpu-hal-5be37e8107912c15|codex-58560a1c44a2c5d5|crossterm-8af208d8974c82d2|\
+            ratatui-caae81b9af813392|nucleo-425d994cd74b3654|rules_rust-7226a686fb7656c8|\
+            rust-sdks-74a8aa8f037419fd|protocol-182e842ecb97ea51|libyuv-d82fc4caa7c5a27c|\
+            tokio-tungstenite-ea4445d9acecae62|tungstenite-rs-006aed970da0a0a9) ;;
+            *) continue ;;
+        esac
+        dest=inputs/cargo/git/db/$name
+        [[ ! -d $dest ]] || continue
+        git init -q --bare --template= "$dest"
+        for entry in HEAD refs objects shallow packed-refs; do
+            if [[ -e $db/$entry ]]; then cp -a "$db/$entry" "$dest/"; fi
+        done
+    done
+done
+test -z "$(find inputs/cargo \( -type l -o -name alternates \) -print -quit)"
+chmod 755 inputs
+truncate -s 4G cache.raw
+mkfs.ext4 -q -L CACHE -d inputs cache.raw
+
+mkfifo serial
+exec 8<>serial
+boot() {
+    local phase=$1 log=$1.log
+    cp template.fd vars.fd
+    timeout -k 10s 3h qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 24 -m 48G \
+        -no-reboot -monitor none -display none -serial stdio -nic user,model=virtio-net-pci,ipv6=off \
+        -drive if=pflash,format=raw,readonly=on,file=code.fd \
+        -drive if=pflash,format=raw,file=vars.fd \
+        -drive file=esp.raw,format=raw,if=none,id=esp \
+        -device virtio-blk-pci,drive=esp,serial=m19-esp \
+        -drive file=data.raw,format=raw,if=virtio \
+        -drive file=cache.raw,format=raw,if=virtio,readonly=on <&8 >"$log" 2>&1 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    for attempt in {1..120}; do
+        if grep -aq '^# ' "$log"; then break; fi
+        kill -0 "$pid"
+        sleep 1
+    done
+    grep -aq '^BusyBox v' "$log"
+    grep -aq '^# ' "$log"
+    printf "sh -ec 'mkdir /run/cache; mount -o ro,nosuid,nodev,noexec /dev/vdc /run/cache; sh /run/cache/test.sh %s'; sync; poweroff\n" "$phase" >&8
+    tail --pid="$pid" -n+1 -f "$log" | grep -a --line-buffered -E 'Installed package|^M19-|^T09 |^error:|^   Finished' || :
+    wait "$pid"
+    trap - EXIT
+    if ! grep -aq "^M19-$phase-PASS" "$log"; then
+        tail -60 "$log" >&2
+        exit 1
+    fi
+    sed -n '/^M19-CARGO-LIST/,/^M19-CARGO-END/p' "$log"
+    echo "$phase finished at $SECONDS s"
+}
+boot install
+boot reboot
