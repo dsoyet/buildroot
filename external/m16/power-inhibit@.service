@@ -1,0 +1,15 @@
+[Unit]
+Description=Hold a sleep inhibitor for a desktop connection
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --mode=block --who=power "--why=Desktop activity" /bin/sh -ec 'printf 1; exec /usr/bin/cat >/dev/null'
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
