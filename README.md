@@ -196,6 +196,19 @@ task m8:test
 
 将阶段换成 `m6` 或 `m7` 可分别构建、导出和运行累计镜像。远端每个模块使用独立目录，复用已固定 SDK。打包只修改 M5.2 副本，逐文件比对安装内容、属主与模式，复查 ELF、Rust 依赖树、GN、内核和特殊权限。导出校验 SHA-256。每个 `dist/<阶段>/home.ext4` 首次运行从空盘创建，后续保留 Zed、Chromium、配置和工作文件。测试仅用空盘及根盘快照，CDP 只连接测试用 virtio 管道。
 
+**可选 QEMU 文本剪贴板**　`task m8:clipboard` 在 7945HX 独立目录通过既有 M3 Rust、M5.1 SDK 和 Cargo 缓存离线测试并构建客户端。使用迁移前保留的本机 buildroot smolvm 时，先启动该构建机，再执行 `task m8:clipboard -- --local`。两者均导出并校验 `dist/m8-clipboard/` 下的客户端与只读测试盘，不改动默认 M8 或物理机镜像。
+
+仅对明确启用文本共享的 M8 会话，在支持剪贴板的 Core 中配置 `qemu-vdagent` 的 `clipboard=on,mouse=off` 以及名为 `com.redhat.spice.0` 的 VirtIO 串口。将 `clipboard.ext2` 作为额外只读 VirtIO raw 盘接入。测试盘用完关机后移除。以下命令在 M8 的 root 串口 Nushell 中运行，按实际设备替换 `/dev/vdX`。
+
+```nu
+^mkdir -p /run/clip
+^mount -t ext2 -o ro /dev/vdX /run/clip
+^sh /run/clip/start.sh
+^systemctl status m8-clipboard.service --no-pager
+```
+
+脚本仅在本次启动的 `/run` 加载 udev 规则及 systemd 单元。该端口为 desktop 独占、0600，客户端随 Niri 会话启动，异常退出时重启。可用 `^systemctl restart m8-clipboard.service` 重新连接。启用期间两端应用可以读取对方当前复制的文本。通过 Niri 的 ext-data-control-v1 按需传输普通剪贴板的 UTF-8 文本，不同步选区、图片或文件。单次文本上限为 1 MiB 减 28 字节协议头。
+
 **拼音**　Niri 26.04 与 Smithay 已具备 text-input-v3、input-method-v2 及 virtual-keyboard。Zed GPUI 和 Chromium 159 默认可用 v3。输入法通过键盘抓取处理组合，用虚拟键盘转交未消费的按键。候选使用输入法弹窗、Wayland EGL、OpenGL ES 3 与 Noto Sans SC。复用 [Inputx Pinyin 1.4.0](https://docs.rs/crate/inputx-pinyin/1.4.0) 的内嵌词库、组合与学习功能，关闭额外预测。词库和字体授权随镜像安装至 `/usr/share/licenses/pinyin`。
 
 - 默认英文。Ctrl+Space 切换，数字 1–5 或空格选词，PageUp/PageDown 或减号和等号翻页。退格修改，Enter 保留原拼音，Esc 取消。
