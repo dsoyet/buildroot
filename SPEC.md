@@ -6,7 +6,7 @@
 
 通过源码、配置、补丁和自动化任务定义系统，构建针对不同设备的完整镜像。使用 AI 辅助开发缺失的功能，而不是为少量需求引入庞大的传统软件栈。
 
-首个实际可用目标：在原生 Wayland 桌面上运行 Zed，通过 Codex ACP 继续开发和维护系统。
+当前目标为第 12 节的自包含 Rust 基础系统。M0–M17 及其验收记录按历史 Profile 保留，旧阶段专用约束不扩展到 M18。首个实际可用目标为在原生 Wayland 桌面上运行 Zed，通过 Codex ACP 继续开发和维护系统。
 
 ### 1.1 设计原则
 
@@ -28,15 +28,15 @@
 | 交叉编译 | 已有 GCC / binutils / glibc 工具链 | 兼容时复用现有 SDK |
 | Init、服务、设备 | systemd、udev、journald | systemd 为唯一 PID 1 |
 | 网络 | systemd-networkd，必要的 DNS 组件 | 不默认安装 NetworkManager |
-| 交互 Shell | Nushell | 不把 Nushell 当作 POSIX sh |
+| 交互 Shell | 基础 POSIX sh，可选 Nushell | Nushell 由用户安装 |
 | 基础用户态 | 按需选择原生工具、Rust 工具及最小兼容组件 | 不预装完整 GNU 或 BusyBox 工具集合 |
 | 图形基础 | DRM/KMS、Mesa、Wayland | 不支持 X11/XWayland |
 | 窗口管理 | Niri | 纯 Wayland 会话 |
 | 编辑器 | Zed | 原生 Wayland、尽可能去除非必要功能及依赖 |
 | AI 开发 | Codex ACP | 通过 Zed 使用 Codex，独立管理凭据 |
-| 后续应用 | 原生 Wayland Chromium、Terminal、中文输入法等 | 按明确需求逐步实现 |
+| 用户应用 | Niri、Zed、Terminal、输入法等 | M18 由 Cargo 独立管理，移除 Chromium |
 
-其中图形、Zed、ACP 和后续应用仅在对应阶段纳入镜像。表中列出长期选型并不授权提前实现。
+M18 仅保留图形基础库和必要系统后端，桌面、ACP 客户端和普通工具位于数据盘。表中列出长期选型并不授权提前实现。
 
 ### 2.1 依赖边界
 
@@ -59,12 +59,12 @@ host 构建工具、上游源码目录、交叉工具链 sysroot 和下载缓存
 
 - glibc 保留，不以替换 libc 为本项目目标。
 - systemd 是唯一 init/服务管理系统；按阶段启用必要的 unit、udev、journald、networkd 等功能。
-- Nushell 是人机交互使用的默认登录 Shell；配置由本项目管理，启动时无需下载插件。
+- M1–M17 的 Nushell 是人机交互使用的默认登录 Shell；配置由本项目管理，启动时无需下载插件。
 - Bash 不作为目标系统默认工具，也不预装到目标镜像。
-- 如第三方运行时组件确需 POSIX Shell，则提供最小的 /bin/sh 实现，例如 Dash 或只含必要 applet 的 BusyBox；逐项说明必要性，不把 /bin/sh 指向 Nushell。只有验证无依赖时才完全删除 POSIX Shell。
+- M18 始终提供最小 BusyBox 和 POSIX sh。此前如第三方运行时组件确需 POSIX Shell，则提供最小的 /bin/sh 实现，例如 Dash 或只含必要 applet 的 BusyBox；逐项说明必要性，不把 /bin/sh 指向 Nushell。只有验证无依赖时才完全删除 POSIX Shell。
 - 不为达成所谓全 Rust 系统而替换稳定、必要的 C/C++ 组件。优先使用简洁、可靠的现有实现。
 - 保留启动、登录、网络诊断、文件操作、进程诊断及故障排查所必需的最小工具。
-- 不在基础镜像中安装 GCC、binutils、Rust 编译器、目标开发头文件、静态开发库、构建系统、cargo、uv、bun 等开发工具，除非对应开发阶段明确需要。
+- M18 依第 12 节集成原生开发链。此前不在基础镜像中安装 GCC、binutils、Rust 编译器、目标开发头文件、静态开发库、构建系统、cargo、uv、bun 等开发工具，除非对应开发阶段明确需要。
 - 用户级项目可以在需求明确后使用 cargo、uv 等语言工具管理自己的依赖；它们不是系统软件包管理器。
 
 ## 3. 构建架构
@@ -136,7 +136,7 @@ M0 已完成的 GCC/glibc 交叉工具链是优先复用的资产。
 初期仅支持 x86_64 QEMU 测试配置。后续按真实设备添加专用配置，复用公共用户态定义，根据硬件选择内核驱动、固件、CPU 特性及镜像布局。不同设备不能复用不兼容的 SDK。
 
 - 早期使用现有 Linux 内核与扩展文件系统镜像，QEMU 通过直接加载内核和 rootfs 启动；暂不要求 UEFI 或 bootloader。
-- 真机按第 8 节限定的设备、分区与启动方式安装。其他物理盘及引导变更仍需单独授权。
+- M18 真机按第 12 节执行。历史真机按第 8 节限定的设备、分区与启动方式安装。其他物理盘及引导变更仍需单独授权。
 - 系统更新通过修改项目定义、重建、验证并部署对应镜像。用户数据和运行时状态必须与可重建系统区分，设备密钥不进入镜像源码或公共仓库。
 - 允许阶段性保留普通可写根文件系统；不承诺现阶段实现某种自动迁移或原子更新机制。
 
@@ -314,7 +314,7 @@ Rust 原生 Wayland 键盘列表，用 Niri 快捷键启动。支持上级与路
 - 在首个可用目标前实现完整桌面、全硬件适配、蓝牙、通话、屏幕共享或全部输入法功能。
 - 在无明确功能需求时追求所有组件均使用 Rust，或为减少镜像大小破坏功能完整性。
 
-## 8. 当前执行边界与 M10
+## 8. 历史执行边界与 M10
 
 CS64 控制 7945HX 增量构建独立 UX5406SA Profile。复用 M8 用户态、SDK、Linux 6.18、Mesa、Chromium 和 Rust 缓存，保留全部 VM Profile。以 Live ISO 实测为准，仅加入必要驱动及固件。
 
@@ -360,3 +360,44 @@ CS64 控制 7945HX 增量构建独立 UX5406SA Profile。复用 M8 用户态、S
 ## 11. M8 可选 QEMU 纯文本剪贴板
 
 配合 Core V2.11，仅显式开启共享的 M8 QEMU 桌面使用原生 Rust 客户端。Niri Data Control 只同步普通剪贴板的 UTF-8 纯文本，按需双向传输，支持中文、Emoji、多行、所有权更替、释放及会话和客户端重启恢复。只以 desktop 用户访问 com.redhat.spice.0，不记录文本，不增加网络服务、setuid、通用设备权限、X11、Cairo、Pango 或完整 spice-vdagent。复用 7945HX 既有工具链独立构建该组件，声明式提供 QEMU 专用集成，保留原镜像、默认关闭及物理机配置。核心验收使用临时测试盘和合成文本。
+
+## 12. M18 自包含 Rust 基础系统
+
+### 12.1 边界与组成
+
+Buildroot 提供可独立启动、开发及维护的基础系统。沿用 7945HX 普通用户增量构建、CS64 WHPX、纯 Wayland、最小权限和依赖禁令。独立 worktree、构建目录和测试盘，保留旧 Profile、源码、补丁、缓存、恢复产物和原 ext4 系统树。优先复用通过验收的二进制、SDK 及配置，不重编 Chromium，不无条件重编 Linux、GCC、Mesa 或 Zed。
+
+- L0 按 QEMU 或 UX5406SA 选择 Linux 6.18、微码、模块、固件及最小初始化程序。
+- L1 包含 glibc、libgcc、libstdc++、systemd、udev、logind、journald、networkd、resolved、必要无线组件、OpenSSH、D-Bus、Mesa、DRM、Vulkan Loader、EGL、GBM、Wayland、libinput、libxkbcommon、ALSA、字体和文字渲染、OpenSSL、CA 与最小维护工具。按设备保留 VA-API、iHD、GmmLib，按实际链接和开发需要保留 FFmpeg。
+- L2 原生 rustc、Cargo、rust-std、C/C++、链接器、binutils、glibc 与必要库的开发文件、pkgconf、Git。按项目选择 Make、CMake、Ninja、libclang，不默认安装完整 LLVM、Python、Node。
+- L3 保留 M17 os 权限确认、远程构建控制和必要电源、亮度、音量、无线、udev 及服务后端。root 只执行可信系统文件，不能从用户 Cargo 目录解析命令。
+- L4 私有镜像保存系统及用户配置、账号权限、SSH 主机密钥与授权公钥、Wi-Fi、machine-id、电源策略、用户数据、必要服务状态和本地系统修改。无额外配置持久化目录。公共产物无设备凭据，普通 UKI 未加密，新旧私有镜像均按敏感数据保护，禁止上传、提交或在日志中泄密。
+
+### 12.2 启动与应用
+
+UEFI 直启 ESP 的 EFI/Linux/buildroot.efi。沿用 systemd-stub，含 .linux、.cmdline、.osrel、.uname、.initrd，早期微码后接完整根归档，优先 Zstandard。保留模式、UID/GID、软硬链接、ACL、扩展属性和 capabilities，不能直接编码的必要元数据须在启动时恢复。最终根为读写 initramfs，systemd PID 1，不等待磁盘根，不使用 switch_root、OverlayFS、重复 bind、immutable 或额外引导器。无数据盘或应用时仍有本地 sh、远程维护和独立工具链。
+
+仅按需挂 ESP，原 ext4 仅挂一次到 /data。/home、/root、/etc 和 /var 在 RAM 中。desktop 的 CARGO_HOME=/data/desktop/cargo，源码及大型缓存分别在 /data/desktop/src、/data/desktop/cache。允许显式在数据盘存放大文件。Nushell、Niri、Zed、Terminal、Files、Player、Pinyin、Panel 及其他普通 Rust 应用由用户 Cargo 管理，保留 ACP、既有功能、锁文件、特性、补丁及资源集成。允许首次迁移已验收产物，不伪造安装记录。支持 cargo install --locked --path 或 --git 配合 --rev，复杂应用可复用安装脚本。增删更新应用不重封 UKI，不引入新包管理框架。
+
+移除 Chromium 本体、资源、启动器、配置、快捷键、服务及专用部署更新测试路径，清除 Files 和桌面硬编码，不提供替代或占位浏览器。依据最终文件、ELF、构建及动态加载记录审计 Mozilla NSS、NSPR、PCI、媒体、字体、沙箱、Portal 等，仅裁剪确认独占的部分，保留 glibc NSS、共享图形与内核安全能力。网页认证留后续。
+
+### 12.3 维护
+
+沿用 os build/status/logs/cancel/resume/export。save、update、rollback 核对来源、活动版本、设备、Profile、磁盘、分区、挂载、权限及空间，在维护锁下执行。校验 UKI 格式、内容与 SHA-256，保留 EFI/Linux/buildroot-previous.efi，同步落盘，失败保留恢复途径，不自动重启。
+
+- os save 在设备本地完整重封运行根及匹配的 Stub、内核、微码、元数据，包含增改删。已安装未启动的新版不得与运行根混用。排除 /proc、/sys、/dev、/run、/tmp、/boot、/data 和其他挂载内容，保留挂载目录和权限，不跟随链接。活动写入或服务状态无法保证一致时报告并停止，不结束用户程序。无需编译、远程节点、定时或关机保存。未保存修改可在重启时丢失。
+- os update 从 7945HX 下载并验证完整通用 UKI，本机合并设备及用户状态，检测本地修改与新基线冲突，冲突时报告并停止。新版下次启动生效。
+- os rollback 恢复完整上一版，提示其中配置和用户数据一并回退，/data 不受影响。
+
+### 12.4 验收与部署
+
+task m18:build、m18:package、m18:test、m18:run。先用已有用户态探测启动，再集成裁剪。只做必要验证，复用同次启动，记录实际 UKI 体积、构建及启动时间、空闲内存、包和文件清单及未验证项。
+
+| 编号 | 必要行为 |
+| --- | --- |
+| T01–T04 | UEFI 直启 RAM 根、PID 1 网络及服务、无盘维护、ext4 重启持久 |
+| T05–T08 | 本地 Cargo 编译安装运行卸载、原生依赖项目、winit + wgpu、Niri/Nu/Terminal/Zed 基本启动 |
+| T09–T11 | 无 Chromium 及确认独占依赖、保存增改删后重启、合成 SSH/Wi-Fi/machine-id/用户状态保持 |
+| T12–T14 | 更新保留状态和应用、完整回滚启动、依赖权限及秘密审计 |
+
+不做浏览器、真实账号、付费模型、全面历史回归、专项性能或长稳测试。虚拟机集成通过后仅主控协调真机，遵守第 8 节硬件和分区标识。先核实 ESP 同时容纳当前、上一版及临时镜像的空间，不足则停止。写 ESP、迁移用户数据、重启前取得用户确认。不分区、不格式化、不覆盖旧树或用户文件，不动其他系统和 EFI 文件、永久 BootOrder 与 Secure Boot。仅验收 UEFI、Xe、内屏输入、Wi-Fi/SSH、ALSA、Cargo 应用、保存持久化及关机。
